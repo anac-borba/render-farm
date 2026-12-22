@@ -8,7 +8,7 @@
 
 Divide a renderização de uma animação do Blender entre vários computadores. Uma máquina coordena a fila; as outras pegam pedaços do trabalho, renderizam e devolvem os quadros. Se uma máquina cai no meio, o trabalho dela volta para a fila e outra termina.
 
-<img src="docs/painel.png" alt="Painel ao vivo com três máquinas, uma delas sem sinal, a grade de quadros e o registro de atividade" width="100%">
+<img src="docs/demo.gif" alt="Painel ao vivo: três máquinas renderizam os quadros, uma cai no meio e os quadros dela voltam para a fila" width="100%">
 
 Na imagem, o MacBook foi derrubado com `kill -9` no meio de uma tarefa. Depois de 8 segundos sem sinal, os quadros 36 a 40 voltaram para a fila e foram renderizados por outra máquina.
 
