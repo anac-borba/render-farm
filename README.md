@@ -1,0 +1,94 @@
+# Render farm
+
+[![Testes](https://github.com/anac-borba/render-farm/actions/workflows/testes.yml/badge.svg)](https://github.com/anac-borba/render-farm/actions/workflows/testes.yml)
+
+Divide a renderização de uma animação do Blender entre vários computadores. Uma máquina coordena a fila; as outras pegam pedaços do trabalho, renderizam e devolvem os quadros. Se uma máquina cai no meio, o trabalho dela volta para a fila e outra termina.
+
+<img src="docs/painel.png" alt="Painel ao vivo com três máquinas, uma delas sem sinal, a grade de quadros e o registro de atividade" width="100%">
+
+Na imagem, o MacBook foi derrubado com `kill -9` no meio de uma tarefa. Depois de 8 segundos sem sinal, os quadros 36 a 40 voltaram para a fila e foram renderizados por outra máquina.
+
+## O problema
+
+Renderizar uma animação leva horas num computador só, mas quase todo mundo tem mais de uma máquina parada. Juntar todas parece simples, até que uma delas desliga no meio, a internet cai ou um worker atrasado tenta entregar um quadro que outro já refez. Este projeto é sobre lidar com essas falhas sem perder nem duplicar trabalho.
+
+## Como funciona
+
+```mermaid
+flowchart LR
+  painel["Painel<br/>navegador"] -- "ao vivo (SSE)" --> coord["Coordenador<br/>FastAPI + SQLite"]
+  w1["Worker<br/>PC"] -- "pede tarefa, envia quadros" --> coord
+  w2["Worker<br/>MacBook"] --> coord
+  w3["Worker<br/>nuvem"] --> coord
+  w1 -. "blender -b" .-> b1[("Blender")]
+```
+
+1. Um trabalho é dividido em tarefas de alguns quadros cada.
+2. Cada worker pede uma tarefa e recebe um **empréstimo** com prazo (30 s por padrão) e uma **ficha** única.
+3. Enquanto renderiza, o worker manda batimentos que renovam o prazo.
+4. Se os batimentos param, o empréstimo vence e a tarefa volta para a fila, de preferência para outra máquina.
+5. Quadros e conclusão só são aceitos com a ficha atual. Um worker que volta atrasado é recusado e não sobrescreve o trabalho de quem assumiu.
+6. Uma tarefa que falha 3 vezes é marcada como falha, sem travar o resto do trabalho, e pode ser reenviada pelo painel.
+
+## Decisões
+
+| Decisão | Motivo | Custo |
+|---|---|---|
+| Empréstimo com prazo, em vez de perguntar se o worker está vivo | Funciona mesmo quando a máquina some sem avisar, sem depender de conexão aberta | Uma máquina que cai segura a tarefa até o prazo vencer |
+| Ficha nova a cada empréstimo (*fencing token*) | Impede que um worker atrasado sobrescreva quadros de quem assumiu a tarefa | Uma coluna e uma verificação a mais em cada envio |
+| SQLite com transações travadas | Um coordenador só, sem servidor de banco para instalar, e nenhuma tarefa entregue duas vezes | O coordenador é ponto único de falha; para vários, eu usaria Postgres com `SELECT … FOR UPDATE SKIP LOCKED` |
+| Worker só com a biblioteca padrão do Python | Instala em qualquer máquina com Python, sem `pip` | Um pouco mais de código HTTP escrito à mão |
+| Workers pedem tarefa (*pull*), em vez do coordenador empurrar | Cada máquina puxa no seu ritmo, e as mais rápidas naturalmente fazem mais | Uma consulta a cada 2 s quando a fila está vazia |
+| Desligar com Ctrl+C devolve a tarefa sem contar como falha | Desligar uma máquina não deve punir a tarefa | — |
+
+## Testes
+
+```bash
+pip install -r requirements.txt -r requirements-dev.txt
+pytest -q
+```
+
+São 19 testes. Os do agendador usam um relógio falso para simular o tempo passando. O de integração sobe o coordenador de verdade, liga três workers, derruba um no meio e confere que os 60 quadros chegam, sem faltar nem repetir.
+
+## Rodar
+
+**Demonstração com três máquinas simuladas**, que derruba uma no meio:
+
+```bash
+pip install -r requirements.txt
+python demo.py
+```
+
+Depois, abra http://localhost:8000.
+
+**Com o Blender de verdade, em vários computadores da mesma rede:**
+
+```bash
+# na máquina que coordena
+python -m coordinator --token um-segredo
+
+# em cada máquina que renderiza (precisa do Blender instalado)
+python -m worker --server http://IP-DO-COORDENADOR:8000 --name "PC da sala" --token um-segredo
+```
+
+Envie o `.blend` pelo painel. Os quadros prontos ficam em `dados/frames/`.
+
+## Limites
+
+- Os quadros passam pelo coordenador; para arquivos muito grandes, o ideal seria um armazenamento compartilhado.
+- O token protege os workers, mas o painel não tem login: use só em rede de confiança.
+- Cada tarefa renderiza quadro a quadro com o Blender reabrindo o arquivo, o que é mais lento que um único processo por tarefa.
+- Ainda não junta os quadros num vídeo no final.
+
+## Estrutura
+
+```
+coordinator/   fila (scheduler.py), API (api.py) e painel (static/)
+worker/        agente, renderizadores (Blender e simulado) e gravador de PNG
+tests/         testes do agendador e de integração
+demo.py        demonstração com três workers simulados
+```
+
+## Licença
+
+MIT. Veja [LICENSE](LICENSE).

@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Render farm</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#0D0F12;--panel:#14171B;--line:#232830;--ink:#E6E8EB;--muted:#8F96A0;--acc:#7CC4FA;--ok:#5FD08F;--warn:#F2B84B;--err:#F07167;--mono:'JetBrains Mono',ui-monospace,monospace}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 Inter,system-ui,sans-serif}
+h1{font-size:20px;font-weight:600;margin:0}
+h2{font-size:13px;font-weight:600;margin:0 0 10px;color:var(--muted)}
+button,input{font:inherit;color:inherit}
+button{min-height:36px;padding:0 14px;border-radius:8px;border:1px solid #2E343D;background:#1A1E23;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.pri{background:var(--acc);border-color:var(--acc);color:#071521;font-weight:600}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px}
+.mono{font-family:var(--mono)}
+.muted{color:var(--muted)}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{display:flex;flex-wrap:wrap;gap:16px;justify-content:space-between;align-items:center;padding:16px 24px;border-bottom:1px solid var(--line)}
+.stats{display:flex;gap:24px;flex-wrap:wrap}
+.stat b{display:block;font:500 20px var(--mono)}
+.stat span{font-size:12px;color:var(--muted)}
+#live{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px}
+#live i{width:8px;height:8px;border-radius:50%;background:var(--muted)}
+#live.on i{background:var(--ok)}
+</style>
+<header>
+  <div>
+    <h1>Render farm</h1>
+    <div id="live"><i></i><span>conectando…</span></div>
+  </div>
+  <div class="stats">
+    <div class="stat"><b id="sOn">–</b><span>máquinas online</span></div>
+    <div class="stat"><b id="sRate">–</b><span>quadros por minuto</span></div>
+    <div class="stat"><b id="sQueue">–</b><span>quadros na fila</span></div>
+  </div>
+</header>
+
+<style>
+main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;padding:20px 24px;max-width:1400px}
+@media(max-width:960px){main{grid-template-columns:minmax(0,1fr)}}
+.col{display:flex;flex-direction:column;gap:20px}
+#workers{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
+.w .top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.w .dot{width:9px;height:9px;border-radius:50%;flex:none}
+.w .nm{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.w .doing{font:400 12px var(--mono);color:var(--muted);margin-top:6px;min-height:18px}
+.w .nums{display:flex;gap:16px;margin-top:8px;font-size:12px;color:var(--muted)}
+.w .nums b{color:var(--ink);font:500 13px var(--mono)}
+.w.off{opacity:.55}
+.job{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;padding:12px 0;border-top:1px solid var(--line);cursor:pointer;background:none;border-left:0;border-right:0;border-bottom:0;border-radius:0;text-align:left;width:100%;min-height:0}
+.job:first-child{border-top:0}
+.job[aria-pressed=true] .jn{color:var(--acc)}
+.jn{font-weight:600}
+.jm{font-size:12px;color:var(--muted)}
+.bar{grid-column:1/-1;display:flex;height:8px;border-radius:4px;overflow:hidden;background:#1E232A}
+.bar i{display:block;height:100%}
+.tag{align-self:start;font-size:12px;padding:2px 8px;border-radius:999px;background:#1E232A;white-space:nowrap}
+</style>
+<main>
+  <div class="col">
+    <section>
+      <h2>Máquinas</h2>
+      <div id="workers"></div>
+    </section>
+    <section class="card">
+      <h2>Trabalhos</h2>
+      <div id="jobs"></div>
+    </section>
+    <style>
+    #grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(14px,1fr));gap:3px;margin-top:12px}
+    #grid span{aspect-ratio:1;border-radius:2px;background:#232830}
+    #grid .d{background:var(--ok)}#grid .r{background:var(--acc)}#grid .f{background:var(--err)}
+    .dh{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+    .acts{display:flex;gap:8px}
+    #thumbs{display:flex;gap:8px;overflow-x:auto;margin-top:14px;padding-bottom:4px}
+    #thumbs figure{margin:0;flex:none}
+    #thumbs img{width:160px;height:90px;border-radius:6px;display:block;background:#1E232A;object-fit:cover}
+    #thumbs figcaption{font:400 11px var(--mono);color:var(--muted);margin-top:4px;width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .legend{display:flex;gap:14px;font-size:12px;color:var(--muted);margin-top:10px;flex-wrap:wrap}
+    .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+    </style>
+    <section class="card" id="detail" hidden>
+      <div class="dh"><h2 id="dTitle" style="margin:0;color:var(--ink);font-size:15px"></h2>
+        <div class="acts"><button id="bRetry" type="button">Tentar falhas de novo</button><button id="bCancel" type="button">Cancelar</button></div></div>
+      <div id="grid" aria-label="Estado de cada quadro"></div>
+      <div class="legend"><span><i style="background:var(--ok)"></i>pronto</span><span><i style="background:var(--acc)"></i>renderizando</span><span><i style="background:var(--err)"></i>falhou</span><span><i style="background:#232830"></i>na fila</span></div>
+      <div id="thumbs"></div>
+    </section>
+  </div>
+
+  <style>
+  form{display:grid;gap:10px}
+  label{display:grid;gap:4px;font-size:12px;color:var(--muted)}
+  input[type=text],input[type=number],input[type=password]{min-height:40px;padding:0 10px;border-radius:8px;border:1px solid #2E343D;background:#0F1215;font-size:16px}
+  .two{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+  .chk{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink)}
+  #msg{font-size:12px;min-height:18px}
+  #log{list-style:none;margin:0;padding:0;font-size:12.5px;display:flex;flex-direction:column;gap:8px;max-height:420px;overflow:auto}
+  #log li{display:grid;grid-template-columns:44px minmax(0,1fr);gap:8px}
+  #log time{font:400 11px var(--mono);color:var(--muted);padding-top:1px}
+  #log .error{color:var(--err)}#log .retry{color:var(--warn)}#log .done{color:var(--ok)}
+  </style>
+  <aside class="col">
+    <section class="card">
+      <h2>Novo trabalho</h2>
+      <form id="form">
+        <label>Nome<input id="fName" type="text" value="Animação de teste" maxlength="80"></label>
+        <div class="two">
+          <label>Do quadro<input id="fStart" type="number" value="1" min="0"></label>
+          <label>Até<input id="fEnd" type="number" value="120" min="0"></label>
+          <label>Por tarefa<input id="fChunk" type="number" value="5" min="1"></label>
+        </div>
+        <label>Arquivo .blend<input id="fFile" type="file" accept=".blend"></label>
+        <label class="chk"><input id="fSim" type="checkbox" checked> Simular (sem arquivo, para testar)</label>
+        <label class="chk"><input id="fPri" type="checkbox"> Prioridade alta</label>
+        <label>Token da farm<input id="fToken" type="password" autocomplete="off"></label>
+        <button class="pri" type="submit">Enviar para a fila</button>
+        <div id="msg" role="status"></div>
+      </form>
+    </section>
+    <section class="card">
+      <h2>Atividade</h2>
+      <ul id="log"></ul>
+    </section>
+  </aside>
+</main>
+
+<script>
+{
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const dur = (s) => (s == null ? '–' : s < 60 ? Math.round(s) + ' s' : s < 3600 ? Math.round(s / 60) + ' min' : (s / 3600).toFixed(1).replace('.', ',') + ' h');
+const hhmm = (t) => new Date(t * 1000).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+const STATUS = { queued: ['na fila', 'var(--muted)'], running: ['renderizando', 'var(--acc)'], done: ['concluído', 'var(--ok)'], failed: ['com falhas', 'var(--err)'], canceled: ['cancelado', 'var(--muted)'] };
+let S = null, sel = null, detailKey = '', history = [];
+try { $('fToken').value = localStorage.getItem('farmToken') || ''; } catch {}
+
+function render() {
+  if (!S) return;
+  const on = S.workers.filter((w) => w.online);
+  $('sOn').textContent = on.length + '/' + S.workers.length;
+  history.push([S.now, S.workers.reduce((a, w) => a + w.frames_done, 0)]); history = history.filter((h) => S.now - h[0] <= 60);
+  const rate = history.length > 1 ? ((history.at(-1)[1] - history[0][1]) / Math.max(1, history.at(-1)[0] - history[0][0])) * 60 : 0;
+  $('sRate').textContent = rate.toFixed(0);
+  $('sQueue').textContent = S.jobs.filter((j) => j.status === 'running' || j.status === 'queued').reduce((a, j) => a + j.frames_total - j.frames_done - j.frames_failed, 0);
+
+  $('workers').innerHTML = S.workers.length ? S.workers.map((w) => {
+    const color = !w.online ? 'var(--err)' : w.task ? 'var(--acc)' : 'var(--ok)';
+    const job = w.task && S.jobs.find((j) => j.id === w.task.job_id);
+    const doing = !w.online ? 'sem sinal há ' + dur(S.now - w.last_seen) : w.task ? `${esc(job ? job.name : '')} · ${w.task.frame_start}–${w.task.frame_end}` : 'livre';
+    return `<div class="card w${w.online ? '' : ' off'}"><div class="top"><span class="nm">${esc(w.name)}</span><span class="dot" style="background:${color}" title="${w.online ? 'online' : 'offline'}"></span></div>
+      <div class="doing">${doing}</div><div class="nums"><span><b>${w.frames_done}</b> quadros</span><span><b>${w.avg_seconds ? w.avg_seconds.toFixed(1).replace('.', ',') : '–'}</b> s/quadro</span></div></div>`;
+  }).join('') : '<p class="muted">Nenhuma máquina ainda. Rode <span class="mono">python -m worker --server …</span> em cada computador.</p>';
+
+  if (sel == null && S.jobs[0]) sel = S.jobs[0].id;
+  $('jobs').innerHTML = S.jobs.length ? S.jobs.map((j) => {
+    const [label, color] = STATUS[j.status] || [j.status, 'var(--muted)'];
+    const pd = (j.frames_done / j.frames_total) * 100, pf = (j.frames_failed / j.frames_total) * 100;
+    const extra = j.status === 'running' ? ` · faltam ~${dur(j.eta_seconds)}` : j.finished_at && j.started_at ? ` · levou ${dur(j.finished_at - j.started_at)}` : '';
+    return `<button class="job" type="button" data-id="${j.id}" aria-pressed="${j.id === sel}"><span><span class="jn">${esc(j.name)}</span><br><span class="jm">${j.frames_done}/${j.frames_total} quadros${extra}${j.simulate ? ' · simulado' : ''}</span></span>
+      <span class="tag" style="color:${color}">${label}</span><span class="bar"><i style="width:${pd}%;background:var(--ok)"></i><i style="width:${pf}%;background:var(--err)"></i></span></button>`;
+  }).join('') : '<p class="muted">Nenhum trabalho. Envie um pelo formulário.</p>';
+
+  $('log').innerHTML = S.events.map((e) => `<li><time>${hhmm(e.ts)}</time><span class="${esc(e.kind)}">${esc(e.message)}</span></li>`).join('');
+  loadDetail();
+}
+
+async function loadDetail() {
+  const j = S.jobs.find((x) => x.id === sel);
+  $('detail').hidden = !j; if (!j) return;
+  const key = j.id + ':' + j.frames_done + ':' + JSON.stringify(j.tasks) + j.status;
+  if (key === detailKey) return; detailKey = key;
+  const d = await (await fetch('/api/jobs/' + j.id)).json();
+  $('dTitle').textContent = j.name;
+  $('bRetry').hidden = !j.frames_failed; $('bCancel').hidden = !(j.status === 'running' || j.status === 'queued');
+  const st = {};
+  d.tasks.forEach((t) => { for (let f = t.frame_start; f <= t.frame_end; f++) st[f] = t.status === 'failed' ? 'f' : t.status === 'leased' ? 'r' : ''; });
+  Object.keys(d.frames).forEach((f) => { st[f] = 'd'; });
+  const all = []; for (let f = j.frame_start; f <= j.frame_end; f++) all.push(`<span class="${st[f] || ''}" title="Quadro ${f}${d.frames[f] ? ' · ' + esc(d.frames[f].worker) : ''}"></span>`);
+  $('grid').innerHTML = all.join('');
+  const done = Object.keys(d.frames).map(Number).sort((a, b) => b - a).slice(0, 8);
+  $('thumbs').innerHTML = done.map((f) => `<figure><img loading="lazy" alt="Quadro ${f}" src="/api/jobs/${j.id}/frames/${f}.png"><figcaption>${String(f).padStart(4, '0')} · ${esc(d.frames[f].worker)}</figcaption></figure>`).join('');
+}
+
+$('jobs').addEventListener('click', (e) => { const b = e.target.closest('.job'); if (b) { sel = Number(b.dataset.id); detailKey = ''; render(); } });
+const tok = () => { const t = $('fToken').value.trim(); try { localStorage.setItem('farmToken', t); } catch {} return t; };
+async function act(path) { const r = await fetch(path, { method: 'POST', headers: { 'X-Farm-Token': tok() } }); if (!r.ok) $('msg').textContent = r.status === 401 ? 'Token inválido.' : 'Não deu certo.'; }
+$('bCancel').addEventListener('click', () => act(`/api/jobs/${sel}/cancel`));
+$('bRetry').addEventListener('click', () => act(`/api/jobs/${sel}/retry`));
+$('fFile').addEventListener('change', () => { if ($('fFile').files[0]) $('fSim').checked = false; });
+
+$('form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const file = $('fFile').files[0], sim = $('fSim').checked && !file;
+  if (!file && !sim) { $('msg').textContent = 'Escolha um .blend ou marque simular.'; return; }
+  const q = new URLSearchParams({ name: $('fName').value, start: $('fStart').value, end: $('fEnd').value, chunk: $('fChunk').value, priority: $('fPri').checked ? 10 : 0, simulate: sim });
+  $('msg').textContent = file ? 'Enviando o arquivo…' : 'Enviando…';
+  const r = await fetch('/api/jobs?' + q, { method: 'POST', headers: { 'X-Farm-Token': tok() }, body: file || null });
+  const b = await r.json().catch(() => ({}));
+  if (r.ok) { sel = b.id; detailKey = ''; $('msg').textContent = 'Na fila.'; $('fFile').value = ''; }
+  else $('msg').textContent = r.status === 401 ? 'Token inválido.' : (b.detail || 'Não deu certo.');
+});
+
+function connect() {
+  const es = new EventSource('/api/stream');
+  es.onopen = () => { $('live').className = 'on'; $('live').lastElementChild.textContent = 'ao vivo'; };
+  es.onmessage = (m) => { S = JSON.parse(m.data); render(); };
+  es.onerror = () => { $('live').className = ''; $('live').lastElementChild.textContent = 'reconectando…'; };
+}
+connect();
+}
+</script>
+</body>
+</html>
