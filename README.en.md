@@ -1,0 +1,66 @@
+# Render farm
+
+[![Tests](https://github.com/anac-borba/render-farm/actions/workflows/testes.yml/badge.svg)](https://github.com/anac-borba/render-farm/actions/workflows/testes.yml)
+
+*Leia em português: [README.md](README.md)*
+
+Splits the rendering of a Blender animation across several computers. One machine coordinates the queue; the others pick up chunks of work, render them and send the frames back. If a machine dies halfway, its work goes back to the queue and another machine finishes it.
+
+<img src="docs/painel.png" alt="Live dashboard with three machines, one of them offline, the frame grid and the activity log" width="100%">
+
+In the picture, the MacBook was killed with `kill -9` in the middle of a task. After 8 seconds without a signal, frames 36 to 40 went back to the queue and were rendered by another machine.
+
+## The problem
+
+Rendering an animation takes hours on one computer, yet most people have other idle machines. Putting them together looks simple until one shuts down midway, the network drops, or a late worker tries to deliver a frame that someone else already redid. This project is about handling those failures without losing or duplicating work.
+
+## How it works
+
+1. A job is split into tasks of a few frames each.
+2. Each worker asks for a task and receives a **lease** with a deadline (30 s by default) and a unique **token**.
+3. While rendering, the worker sends heartbeats that renew the lease.
+4. If the heartbeats stop, the lease expires and the task returns to the queue, preferably for a different machine.
+5. Frames and completion are only accepted with the current token (a *fencing token*), so a late worker is rejected and cannot overwrite the work of whoever took over.
+6. A task that fails 3 times is marked as failed without blocking the rest of the job, and can be resubmitted from the dashboard.
+
+## Decisions
+
+| Decision | Reason | Cost |
+|---|---|---|
+| Lease with a deadline instead of asking whether the worker is alive | Works even when a machine vanishes without notice, with no open connection | A machine that dies holds its task until the lease expires |
+| New token on every lease (fencing token) | Stops a late worker from overwriting frames from whoever took the task | One extra column and one check on every upload |
+| SQLite with locked transactions | One coordinator, no database server to install, no task handed out twice | The coordinator is a single point of failure; for several I would use Postgres with `SELECT … FOR UPDATE SKIP LOCKED` |
+| Worker uses only the Python standard library | Installs on any machine with Python, no `pip` | A bit more hand-written HTTP code |
+| Workers pull tasks instead of the coordinator pushing | Each machine pulls at its own pace, so faster ones naturally do more | One query every 2 s while the queue is empty |
+
+## Tests
+
+```bash
+pip install -r requirements.txt -r requirements-dev.txt
+pytest -q
+```
+
+19 tests. The scheduler tests use a fake clock to simulate time passing. The integration test starts the real coordinator, connects three workers, kills one midway and checks that all 60 frames arrive, none missing and none repeated.
+
+## Run
+
+```bash
+pip install -r requirements.txt
+python demo.py   # three simulated machines, one is killed midway; open http://localhost:8000
+```
+
+With real Blender on several computers of the same network:
+
+```bash
+python -m coordinator --token a-secret                                   # on the coordinating machine
+python -m worker --server http://COORDINATOR-IP:8000 --name "Living room PC" --token a-secret   # on each worker
+```
+
+## Known limits
+
+- Frames pass through the coordinator; for very large files, shared storage would be better.
+- The token protects workers, but the dashboard has no login: use it on a trusted network only.
+- Each task renders frame by frame with Blender reopening the file, which is slower than one process per task.
+- It does not yet join the frames into a video at the end.
+
+MIT license.

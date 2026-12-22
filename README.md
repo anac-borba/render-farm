@@ -1,6 +1,10 @@
 # Render farm
 
 [![Testes](https://github.com/anac-borba/render-farm/actions/workflows/testes.yml/badge.svg)](https://github.com/anac-borba/render-farm/actions/workflows/testes.yml)
+![Python](https://img.shields.io/badge/python-3.11+-3776AB)
+![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-555)
+
+*Read in English: [README.en.md](README.en.md)*
 
 Divide a renderização de uma animação do Blender entre vários computadores. Uma máquina coordena a fila; as outras pegam pedaços do trabalho, renderizam e devolvem os quadros. Se uma máquina cai no meio, o trabalho dela volta para a fila e outra termina.
 
@@ -92,3 +96,5 @@ demo.py        demonstração com três workers simulados
 ## Licença
 
 MIT. Veja [LICENSE](LICENSE).
+
+Quer contribuir? Veja o [CONTRIBUTING.md](CONTRIBUTING.md).

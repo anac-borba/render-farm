@@ -1,0 +1,19 @@
+name: Algo não funcionou
+description: Conte o que aconteceu para eu corrigir.
+labels: [bug]
+body:
+  - type: textarea
+    id: passos
+    attributes:
+      label: O que você fez
+    validations:
+      required: true
+  - type: textarea
+    id: esperado
+    attributes:
+      label: O que esperava e o que aconteceu
+    validations:
+      required: true
+  - type: markdown
+    attributes:
+      value: "Não cole dados reais nem chaves."
