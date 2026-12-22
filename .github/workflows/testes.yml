@@ -22,3 +22,16 @@ jobs:
           pip install pytest-cov
           echo '### Cobertura' >> $GITHUB_STEP_SUMMARY
           pytest -q --cov=coordinator --cov=worker --cov-report=term | grep TOTAL >> $GITHUB_STEP_SUMMARY
+
+  blender:
+    name: Renderização com o Blender de verdade
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends blender
+      - run: blender --version | head -1
+      - run: pip install -r requirements.txt -r requirements-dev.txt
+      - run: pytest -q -rs tests/test_blender_real.py

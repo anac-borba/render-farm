@@ -53,7 +53,9 @@ pip install -r requirements.txt -r requirements-dev.txt
 pytest -q
 ```
 
-São 19 testes. Os do agendador usam um relógio falso para simular o tempo passando. O de integração sobe o coordenador de verdade, liga três workers, derruba um no meio e confere que os 60 quadros chegam, sem faltar nem repetir.
+São 20 testes. Os do agendador usam um relógio falso para simular o tempo passando. O de integração sobe o coordenador de verdade, liga três workers, derruba um no meio e confere que os 60 quadros chegam, sem faltar nem repetir.
+
+Um último teste usa o **Blender de verdade**: gera uma cena com um cubo girando, envia o `.blend` pela API e dois workers renderizam os 6 quadros com o Cycles. No CI, ele roda num job próprio que instala o Blender; em máquinas sem Blender, é pulado.
 
 ## Rodar
 

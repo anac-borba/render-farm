@@ -41,7 +41,9 @@ pip install -r requirements.txt -r requirements-dev.txt
 pytest -q
 ```
 
-19 tests. The scheduler tests use a fake clock to simulate time passing. The integration test starts the real coordinator, connects three workers, kills one midway and checks that all 60 frames arrive, none missing and none repeated.
+20 tests. The scheduler tests use a fake clock to simulate time passing. The integration test starts the real coordinator, connects three workers, kills one midway and checks that all 60 frames arrive, none missing and none repeated.
+
+One last test uses **real Blender**: it builds a scene with a spinning cube, uploads the `.blend` through the API, and two workers render the 6 frames with Cycles. In CI it runs in its own job that installs Blender; on machines without Blender it is skipped.
 
 ## Run
 
