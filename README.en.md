@@ -1,6 +1,7 @@
 # Render farm
 
 [![Tests](https://github.com/anac-borba/render-farm/actions/workflows/testes.yml/badge.svg)](https://github.com/anac-borba/render-farm/actions/workflows/testes.yml)
+![Coverage 74%](https://img.shields.io/badge/coverage-74%25-a3b130)
 
 *Leia em português: [README.md](README.md)*
 

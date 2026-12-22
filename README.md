@@ -1,6 +1,7 @@
 # Render farm
 
 [![Testes](https://github.com/anac-borba/render-farm/actions/workflows/testes.yml/badge.svg)](https://github.com/anac-borba/render-farm/actions/workflows/testes.yml)
+![Cobertura 74%](https://img.shields.io/badge/cobertura-74%25-a3b130)
 ![Python](https://img.shields.io/badge/python-3.11+-3776AB)
 ![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-555)
 
