@@ -5,6 +5,7 @@ Todas as versões do projeto, da mais nova para a mais antiga.
 ## 1.1.0 — 22/12/2026
 
 - Teste com o Blender de verdade: renderiza uma cena gerada por script, com dois workers, e roda num job próprio do CI.
+- O worker apaga a pasta temporária de cada tarefa ao terminar; antes, elas se acumulavam no cache.
 
 ## 1.0.0 — 22/12/2026
 

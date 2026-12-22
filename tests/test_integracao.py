@@ -55,6 +55,11 @@ def test_farm_termina_mesmo_com_um_worker_caindo(tmp_path):
     assert sorted(detail["frames"]) == list(range(1, 61))
     events = " ".join(e["message"] for e in farm.state()["events"])
     assert "parou de responder" in events
+    # Os workers que terminaram não deixam pastas temporárias no cache.
+    time.sleep(0.5)
+    for i in (1, 2):
+        sobras = [p for p in (tmp_path / f"c{i}").iterdir() if p.is_dir()]
+        assert sobras == [], f"pastas temporárias esquecidas: {sobras}"
 
 
 def test_token_errado_e_recusado(tmp_path):

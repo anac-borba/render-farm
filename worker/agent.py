@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import tempfile
 import threading
 import time
@@ -123,3 +124,5 @@ class Agent:
                     pass
         finally:
             self.current = None
+            # A pasta de saída é só desta tarefa: apaga com o que tiver sobrado (quadro de uma falha, por exemplo).
+            shutil.rmtree(out, ignore_errors=True)
