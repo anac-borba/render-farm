@@ -5,3 +5,4 @@ dados/
 dados-demo/
 .venv/
 .DS_Store
+.coverage
