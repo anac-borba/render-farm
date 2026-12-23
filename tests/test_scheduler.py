@@ -162,3 +162,15 @@ def test_quadro_simulado_vale_para_qualquer_nome_de_maquina(tmp_path):
     from worker.renderers import SimulatedRenderer
     for hue in (0.0, 0.26, 0.5, 0.77, 0.99):  # antes, algumas cores passavam de 255 e quebravam o PNG
         assert SimulatedRenderer(0, hue=hue, w=64, h=36).render(None, 3, tmp_path).read_bytes().startswith(b"\x89PNG")
+
+
+def test_reenvio_do_mesmo_quadro_nao_conta_duas_vezes(farm):
+    farm.create_job("Teste", 1, 2, chunk=2, simulate=True)
+    w = farm.register_worker("pc")
+    t = farm.lease(w)
+    farm.add_frame(t["task_id"], t["token"], 1, "/tmp/1.png", 2.0)
+    farm.add_frame(t["task_id"], t["token"], 1, "/tmp/1.png", 2.0)  # rede caiu e o worker mandou de novo
+    farm.add_frame(t["task_id"], t["token"], 2, "/tmp/2.png", -50.0)  # tempo impossível vira 0
+    maquina = farm.state()["workers"][0]
+    assert maquina["frames_done"] == 2
+    assert maquina["avg_seconds"] == 1.0

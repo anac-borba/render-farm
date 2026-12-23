@@ -201,10 +201,15 @@ class Farm:
             task = self._owned(db, task_id, token)
             if not task["frame_start"] <= frame <= task["frame_end"]:
                 raise ValueError("quadro fora desta tarefa")
+            # Tempo vem do worker: descarta valores impossíveis (negativo, NaN, infinito, mais de um dia).
+            seconds = seconds if 0 <= seconds <= 86400 else 0.0
+            antes = db.execute("SELECT seconds FROM frames WHERE job_id = ? AND frame = ?", (task["job_id"], frame)).fetchone()
             db.execute("INSERT OR REPLACE INTO frames (job_id, frame, path, worker_id, seconds, task_id) VALUES (?,?,?,?,?,?)",
                        (task["job_id"], frame, path, task["worker_id"], seconds, task_id))
-            db.execute("UPDATE workers SET frames_done = frames_done + 1, render_seconds = render_seconds + ? WHERE id = ?",
-                       (seconds, task["worker_id"]))
+            # Reenvio do mesmo quadro (rede instável) não conta duas vezes nas estatísticas.
+            novo = 0 if antes else 1
+            db.execute("UPDATE workers SET frames_done = frames_done + ?, render_seconds = render_seconds + ? WHERE id = ?",
+                       (novo, seconds - (antes[0] if antes else 0), task["worker_id"]))
 
     def complete(self, task_id: int, token: str) -> None:
         with self._tx() as db:
