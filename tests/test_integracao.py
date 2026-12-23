@@ -71,3 +71,35 @@ def test_token_errado_e_recusado(tmp_path):
         assert c.post("/api/jobs?simulate=true&start=1&end=2", headers={"X-Farm-Token": "errado"}).status_code == 401
         r = c.post("/api/jobs?start=1&end=2", content=b"nao e blend", headers={"X-Farm-Token": "segredo"})
         assert r.status_code == 400
+
+
+def test_worker_espera_o_coordenador_subir(tmp_path):
+    """O worker liga antes do coordenador (como no docker compose) e se registra quando ele sobe."""
+    import socket
+    import threading
+    import time
+
+    import uvicorn
+
+    from coordinator.api import create_app
+    from coordinator.scheduler import Farm
+    from worker.agent import Agent
+    from worker.renderers import SimulatedRenderer
+
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    porta = s.getsockname()[1]
+    s.close()
+    w = Agent(f"http://127.0.0.1:{porta}", SimulatedRenderer(0.01), "cedo", cache_dir=tmp_path / "c", poll=0.1, log=lambda *_: None)
+    t = threading.Thread(target=w.run, daemon=True)
+    t.start()
+    time.sleep(1.0)  # o worker já tentou e falhou algumas vezes
+    farm = Farm(str(tmp_path / "f.db"))
+    srv = uvicorn.Server(uvicorn.Config(create_app(farm, tmp_path), port=porta, log_level="error"))
+    threading.Thread(target=srv.run, daemon=True).start()
+    prazo = time.time() + 15
+    while not farm.state()["workers"] and time.time() < prazo:
+        time.sleep(0.1)
+    w.stop.set()
+    srv.should_exit = True
+    assert farm.state()["workers"], "o worker devia ter se registrado quando o coordenador subiu"

@@ -52,7 +52,20 @@ class Agent:
 
     def run(self) -> None:
         caps = {"renderer": self.renderer.name}
-        self.worker_id = self._req("POST", "/api/workers", {"name": self.name, "caps": caps})["id"]
+        # O coordenador pode ainda estar subindo (ou a rede, voltando): tenta de novo
+        # com espera crescente, até 10 s entre tentativas, em vez de desistir.
+        espera = 0.5
+        while True:
+            try:
+                self.worker_id = self._req("POST", "/api/workers", {"name": self.name, "caps": caps})["id"]
+                break
+            except (urllib.error.URLError, ConnectionError) as e:
+                if isinstance(e, urllib.error.HTTPError):
+                    raise  # token errado ou pedido inválido: tentar de novo não resolve
+                self.log(f"[{self.name}] coordenador inacessível ({e}); nova tentativa em {espera:.0f} s")
+                if self.stop.wait(espera):
+                    return
+                espera = min(espera * 2, 10)
         self.log(f"[{self.name}] registrado como {self.worker_id}")
         threading.Thread(target=self._heartbeats, daemon=True).start()
         while not (self.stop.is_set() or self.dead.is_set()):

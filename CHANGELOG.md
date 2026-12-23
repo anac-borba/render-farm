@@ -7,6 +7,7 @@ Todas as versões do projeto, da mais nova para a mais antiga.
 
 - Docker: imagem com o Blender e `docker-compose.yml` com coordenador e workers; o CI confere que os workers se conectam.
 - `--threads` no worker, para limitar os núcleos que o Blender usa.
+- O worker espera o coordenador subir em vez de cair na primeira tentativa.
 - Medição de ganho com o Blender de verdade (`benchmark/medir.py`): 1,78× com 2 workers.
 ## 1.1.0 — 22/12/2026
 
