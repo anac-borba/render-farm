@@ -128,7 +128,7 @@ def renderizar(frame, hue, pasta):
       #demo b{color:var(--acc)} #demo span{flex:1;min-width:240px}
       #demo button{background:transparent;border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:6px 12px;font:inherit;cursor:pointer}
       #demo button:hover{border-color:var(--acc)} #demo a{color:var(--acc)}
-      label:has(#fToken),label:has(#fFile){display:none}`;
+      label:has(#fToken),label:has(#fFile),#bVideo{display:none!important}`;
     document.head.append(st);
     document.getElementById('dDerrubar').onclick = () => { const vivas = MAQUINAS.filter((m) => m.viva); if (vivas.length > 1) vivas[Math.floor(Math.random() * vivas.length)].viva = false; };
     document.getElementById('dReligar').onclick = () => MAQUINAS.forEach((m) => (m.viva = true));

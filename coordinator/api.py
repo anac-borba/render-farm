@@ -8,9 +8,10 @@ import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, Header, HTTPException, Request, Response
+from fastapi import FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, StreamingResponse
 
+from . import video
 from .scheduler import Conflict, Farm, NotFound
 
 STATIC = Path(__file__).parent / "static"
@@ -79,6 +80,20 @@ def create_app(farm: Farm, data_dir: str | Path, token: str | None = None, reap_
     def frame(job_id: int, frame: int):
         path = guard(lambda: farm.frame_path(job_id, frame))
         return FileResponse(path, media_type="image/png", headers={"Cache-Control": "max-age=3600"})
+
+    @app.get("/api/jobs/{job_id}/video.mp4")
+    def video_final(job_id: int, fps: int = Query(24, ge=1, le=60)):
+        j = guard(lambda: farm.job_detail(job_id))["job"]
+        if j["status"] != "done":
+            raise HTTPException(409, "o vídeo só sai quando todos os quadros estiverem prontos")
+        destino = data / "videos" / f"{job_id}-{fps}fps.mp4"
+        try:
+            video.montar(data / "frames" / str(job_id), j["frame_start"], fps, destino)
+        except video.SemFFmpeg as e:
+            raise HTTPException(503, str(e))
+        except RuntimeError as e:
+            raise HTTPException(500, str(e))
+        return FileResponse(destino, media_type="video/mp4", filename=f"trabalho-{job_id}.mp4")
 
     # ---------- trabalhos ----------
 

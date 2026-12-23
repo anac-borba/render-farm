@@ -66,7 +66,7 @@ pip install -r requirements.txt -r requirements-dev.txt
 pytest -q
 ```
 
-São 20 testes. Os do agendador usam um relógio falso para simular o tempo passando. O de integração sobe o coordenador de verdade, liga três workers, derruba um no meio e confere que os 60 quadros chegam, sem faltar nem repetir.
+São 26 testes. Os do agendador usam um relógio falso para simular o tempo passando. O de integração sobe o coordenador de verdade, liga três workers, derruba um no meio e confere que os 60 quadros chegam, sem faltar nem repetir.
 
 Um último teste usa o **Blender de verdade**: gera uma cena com um cubo girando, envia o `.blend` pela API e dois workers renderizam os 6 quadros com o Cycles. No CI, ele roda num job próprio que instala o Blender; em máquinas sem Blender, é pulado.
 
@@ -91,7 +91,7 @@ python -m coordinator --token um-segredo
 python -m worker --server http://IP-DO-COORDENADOR:8000 --name "PC da sala" --token um-segredo
 ```
 
-Envie o `.blend` pelo painel. Os quadros prontos ficam em `dados/frames/`.
+Envie o `.blend` pelo painel. Os quadros prontos ficam em `dados/frames/`. Quando o trabalho termina, o botão **Baixar vídeo** junta tudo num MP4 a 24 quadros por segundo, com o [FFmpeg](https://ffmpeg.org). Para outra taxa, use `/api/jobs/1/video.mp4?fps=30`.
 
 ### Com Docker
 
@@ -106,12 +106,12 @@ Em várias máquinas, rode o coordenador numa delas e, em cada uma das outras, `
 - Os quadros passam pelo coordenador; para arquivos muito grandes, o ideal seria um armazenamento compartilhado.
 - O token protege os workers, mas o painel não tem login: use só em rede de confiança.
 - Cada tarefa renderiza quadro a quadro com o Blender reabrindo o arquivo, o que é mais lento que um único processo por tarefa.
-- Ainda não junta os quadros num vídeo no final.
+- O vídeo final sai sem som e precisa do FFmpeg instalado na máquina que coordena.
 
 ## Estrutura
 
 ```
-coordinator/   fila (scheduler.py), API (api.py) e painel (static/)
+coordinator/   fila (scheduler.py), API (api.py) e vídeo final (video.py) e painel (static/)
 worker/        agente, renderizadores (Blender e simulado) e gravador de PNG
 tests/         testes do agendador e de integração
 demo.py        demonstração com três workers simulados

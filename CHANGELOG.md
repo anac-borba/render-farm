@@ -2,6 +2,11 @@
 
 Todas as versões do projeto, da mais nova para a mais antiga.
 
+## 1.3.0 — 22/12/2026
+
+- Botão "Baixar vídeo": quando o trabalho termina, o coordenador junta os quadros num MP4 com o FFmpeg.
+- O vídeo é gerado uma vez por taxa de quadros e reaproveitado nos pedidos seguintes.
+- A imagem do Docker já vem com o FFmpeg.
 
 ## 1.2.0 — 22/12/2026
 
@@ -9,6 +14,7 @@ Todas as versões do projeto, da mais nova para a mais antiga.
 - `--threads` no worker, para limitar os núcleos que o Blender usa.
 - O worker espera o coordenador subir em vez de cair na primeira tentativa.
 - Medição de ganho com o Blender de verdade (`benchmark/medir.py`): 1,78× com 2 workers.
+
 ## 1.1.0 — 22/12/2026
 
 - Teste com o Blender de verdade: renderiza uma cena gerada por script, com dois workers, e roda num job próprio do CI.

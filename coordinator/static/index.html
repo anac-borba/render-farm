@@ -89,7 +89,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;padding:20p
     </style>
     <section class="card" id="detail" hidden>
       <div class="dh"><h2 id="dTitle" style="margin:0;color:var(--ink);font-size:15px"></h2>
-        <div class="acts"><button id="bRetry" type="button">Tentar falhas de novo</button><button id="bCancel" type="button">Cancelar</button></div></div>
+        <div class="acts"><button id="bVideo" type="button" hidden>Baixar vídeo</button><button id="bRetry" type="button">Tentar falhas de novo</button><button id="bCancel" type="button">Cancelar</button></div></div>
       <div id="grid" aria-label="Estado de cada quadro"></div>
       <div class="legend"><span><i style="background:var(--ok)"></i>pronto</span><span><i style="background:var(--acc)"></i>renderizando</span><span><i style="background:var(--err)"></i>falhou</span><span><i style="background:#232830"></i>na fila</span></div>
       <div id="thumbs"></div>
@@ -180,7 +180,7 @@ async function loadDetail() {
   if (key === detailKey) return; detailKey = key;
   const d = await (await fetch('/api/jobs/' + j.id)).json();
   $('dTitle').textContent = j.name;
-  $('bRetry').hidden = !j.frames_failed; $('bCancel').hidden = !(j.status === 'running' || j.status === 'queued');
+  $('bVideo').hidden = j.status !== 'done'; $('bRetry').hidden = !j.frames_failed; $('bCancel').hidden = !(j.status === 'running' || j.status === 'queued');
   const st = {};
   d.tasks.forEach((t) => { for (let f = t.frame_start; f <= t.frame_end; f++) st[f] = t.status === 'failed' ? 'f' : t.status === 'leased' ? 'r' : ''; });
   Object.keys(d.frames).forEach((f) => { st[f] = 'd'; });
@@ -195,6 +195,16 @@ const tok = () => { const t = $('fToken').value.trim(); try { localStorage.setIt
 async function act(path) { const r = await fetch(path, { method: 'POST', headers: { 'X-Farm-Token': tok() } }); if (!r.ok) $('msg').textContent = r.status === 401 ? 'Token inválido.' : 'Não deu certo.'; }
 $('bCancel').addEventListener('click', () => act(`/api/jobs/${sel}/cancel`));
 $('bRetry').addEventListener('click', () => act(`/api/jobs/${sel}/retry`));
+$('bVideo').addEventListener('click', async () => {
+  const b = $('bVideo'), id = sel; b.disabled = true; b.textContent = 'Montando…';
+  try {
+    const r = await fetch(`/api/jobs/${id}/video.mp4`);
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || 'não deu certo');
+    const a = document.createElement('a'); a.href = URL.createObjectURL(await r.blob()); a.download = `trabalho-${id}.mp4`; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000); b.textContent = 'Baixar vídeo';
+  } catch (e) { b.textContent = 'Baixar vídeo'; $('msg').textContent = 'Vídeo: ' + e.message; }
+  b.disabled = false;
+});
 $('fFile').addEventListener('change', () => { if ($('fFile').files[0]) $('fSim').checked = false; });
 
 $('form').addEventListener('submit', async (e) => {
