@@ -7,6 +7,8 @@
 
 Splits the rendering of a Blender animation across several computers. One machine coordinates the queue; the others pick up chunks of work, render them and send the frames back. If a machine dies halfway, its work goes back to the queue and another machine finishes it.
 
+**[Open the demo](https://anac-borba.github.io/render-farm/)**: the real Python coordinator runs in the browser with Pyodide, while three simulated machines render frames and drop out.
+
 <img src="docs/demo.gif" alt="Live dashboard: three machines render frames, one drops out midway and its frames go back to the queue" width="100%">
 
 In the picture, the MacBook was killed with `kill -9` in the middle of a task. After 8 seconds without a signal, frames 36 to 40 went back to the queue and were rendered by another machine.
