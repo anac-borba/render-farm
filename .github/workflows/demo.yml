@@ -26,6 +26,11 @@ jobs:
         with:
           python-version: "3.12"
       - run: python demo/montar.py
+      - name: Testar a demonstração num navegador
+        run: |
+          pip install playwright
+          python -m playwright install --with-deps chromium
+          python demo/testar_demo.py _site
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
