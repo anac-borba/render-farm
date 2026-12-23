@@ -13,7 +13,6 @@ from worker.png import png_bytes
 
 precisa_ffmpeg = pytest.mark.skipif(not shutil.which("ffmpeg") or not shutil.which("ffprobe"), reason="sem FFmpeg")
 
-
 def farm_com_quadros(tmp_path, ate=12, w=33, h=21):
     farm = Farm()
     c = TestClient(create_app(farm, tmp_path))
@@ -28,10 +27,9 @@ def farm_com_quadros(tmp_path, ate=12, w=33, h=21):
         assert c.post(f"/api/tasks/{t['task_id']}/complete", json={"token": t["token"]}).status_code == 200
     return c, job
 
-
 @precisa_ffmpeg
 def test_video_tem_todos_os_quadros_na_taxa_pedida(tmp_path):
-    c, job = farm_com_quadros(tmp_path)  # 33×21: lados ímpares, que o H.264 não aceita
+    c, job = farm_com_quadros(tmp_path)
     r = c.get(f"/api/jobs/{job}/video.mp4?fps=12")
     assert r.status_code == 200 and r.headers["content-type"] == "video/mp4"
     mp4 = tmp_path / "saida.mp4"
@@ -40,7 +38,6 @@ def test_video_tem_todos_os_quadros_na_taxa_pedida(tmp_path):
                                   capture_output=True, text=True).stdout)["streams"][0]
     assert (s["nb_read_frames"], s["r_frame_rate"], s["width"], s["height"]) == ("12", "12/1", 32, 20)
 
-
 @precisa_ffmpeg
 def test_segundo_pedido_reaproveita_o_video(tmp_path, monkeypatch):
     c, job = farm_com_quadros(tmp_path)
@@ -48,19 +45,16 @@ def test_segundo_pedido_reaproveita_o_video(tmp_path, monkeypatch):
     monkeypatch.setattr(video.subprocess, "run", lambda *a, **k: pytest.fail("codificou de novo"))
     assert c.get(f"/api/jobs/{job}/video.mp4").status_code == 200
 
-
 def test_trabalho_incompleto_nao_vira_video(tmp_path):
     c, job = farm_com_quadros(tmp_path, ate=7)
     assert c.get(f"/api/jobs/{job}/video.mp4").status_code == 409
     assert c.get("/api/jobs/999/video.mp4").status_code == 404
-
 
 def test_sem_ffmpeg_explica_o_que_fazer(tmp_path, monkeypatch):
     c, job = farm_com_quadros(tmp_path)
     monkeypatch.setattr(video.shutil, "which", lambda _: None)
     r = c.get(f"/api/jobs/{job}/video.mp4")
     assert r.status_code == 503 and "FFmpeg" in r.json()["detail"]
-
 
 def test_taxa_absurda_e_recusada(tmp_path):
     c, job = farm_com_quadros(tmp_path)

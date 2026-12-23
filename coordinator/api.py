@@ -18,7 +18,6 @@ STATIC = Path(__file__).parent / "static"
 MAX_BLEND = 512 * 1024 * 1024
 MAX_FRAME = 64 * 1024 * 1024
 
-
 def create_app(farm: Farm, data_dir: str | Path, token: str | None = None, reap_every: float = 1.0) -> FastAPI:
     data = Path(data_dir)
     (data / "blends").mkdir(parents=True, exist_ok=True)
@@ -49,8 +48,6 @@ def create_app(farm: Farm, data_dir: str | Path, token: str | None = None, reap_
             raise HTTPException(409, str(e))
         except ValueError as e:
             raise HTTPException(400, str(e))
-
-    # ---------- painel ----------
 
     @app.get("/")
     def index():
@@ -95,8 +92,6 @@ def create_app(farm: Farm, data_dir: str | Path, token: str | None = None, reap_
             raise HTTPException(500, str(e))
         return FileResponse(destino, media_type="video/mp4", filename=f"trabalho-{job_id}.mp4")
 
-    # ---------- trabalhos ----------
-
     @app.post("/api/jobs", status_code=201)
     async def create_job(request: Request, name: str = "", start: int = 1, end: int = 1, chunk: int = 5,
                          priority: int = 0, simulate: bool = False, x_farm_token: str | None = Header(None)):
@@ -133,8 +128,6 @@ def create_app(farm: Farm, data_dir: str | Path, token: str | None = None, reap_
         if not path.exists():
             raise HTTPException(404, "não encontrado")
         return FileResponse(path, media_type="application/octet-stream")
-
-    # ---------- workers ----------
 
     @app.post("/api/workers", status_code=201)
     async def register(request: Request, x_farm_token: str | None = Header(None)):
@@ -173,7 +166,7 @@ def create_app(farm: Farm, data_dir: str | Path, token: str | None = None, reap_
         except HTTPException:
             tmp.unlink(missing_ok=True)
             raise
-        tmp.replace(path)  # só troca o arquivo depois que a ficha foi aceita
+        tmp.replace(path)
         return {"ok": True}
 
     @app.post("/api/tasks/{task_id}/{action}")

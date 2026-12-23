@@ -1,6 +1,3 @@
-// Demonstração no navegador: o coordenador de verdade (coordinator/scheduler.py) roda aqui
-// com o Pyodide (Python compilado para WebAssembly). As máquinas são simuladas em JavaScript
-// e conversam com ele pelos mesmos métodos que a API HTTP usa.
 (() => {
   const realFetch = window.fetch.bind(window);
   let py, chamar, pronto;
@@ -38,7 +35,6 @@ def renderizar(frame, hue, pasta):
     window.__renderizar = py.globals.get('renderizar');
   })();
 
-  // ---------- a API HTTP, respondida aqui mesmo ----------
   window.fetch = async (url, opts = {}) => {
     const u = new URL(url, location.href);
     if (!u.pathname.includes('/api/')) return realFetch(url, opts);
@@ -62,7 +58,6 @@ def renderizar(frame, hue, pasta):
     }
   };
 
-  // ---------- o fluxo ao vivo (/api/stream) ----------
   window.EventSource = class {
     constructor() {
       pronto.then(() => {
@@ -74,7 +69,6 @@ def renderizar(frame, hue, pasta):
     close() {}
   };
 
-  // ---------- as imagens dos quadros ficam no sistema de arquivos do Pyodide ----------
   const urls = new Map();
   const trocar = (img) => {
     const m = img.getAttribute('src')?.match(/\/api\/jobs\/(\d+)\/frames\/(\d+)\.png$/);
@@ -87,7 +81,6 @@ def renderizar(frame, hue, pasta):
   };
   new MutationObserver((ms) => ms.forEach((m) => m.addedNodes.forEach((n) => n.querySelectorAll?.('img').forEach(trocar)))).observe(document.documentElement, { childList: true, subtree: true });
 
-  // ---------- as máquinas simuladas ----------
   const MAQUINAS = [
     { nome: 'PC da Ana · RTX 2060', seg: 0.7, hue: 0.1 },
     { nome: 'MacBook Air M4', seg: 1.0, hue: 0.45 },
@@ -115,7 +108,6 @@ def renderizar(frame, hue, pasta):
     }
   }
 
-  // ---------- barra da demonstração ----------
   const barra = () => {
     const b = document.createElement('div');
     b.id = 'demo';
@@ -138,7 +130,6 @@ def renderizar(frame, hue, pasta):
   pronto.then(async () => {
     MAQUINAS.forEach(maquina);
     chamar('create_job', 'Curta de teste', 1, 48, 4, 0, null, true);
-    // No meio do primeiro trabalho, uma máquina cai sozinha: os quadros dela voltam para a fila.
     await esperar(9000);
     MAQUINAS[1].viva = false;
   });

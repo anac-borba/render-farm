@@ -21,14 +21,12 @@ from worker.renderers import BlenderRenderer
 BLENDER = shutil.which("blender")
 pytestmark = pytest.mark.skipif(BLENDER is None, reason="Blender não está instalado")
 
-
 def _porta():
     s = socket.socket()
     s.bind(("127.0.0.1", 0))
     p = s.getsockname()[1]
     s.close()
     return p
-
 
 def test_renderiza_uma_cena_de_verdade(tmp_path):
     blend = tmp_path / "cena.blend"
@@ -46,7 +44,6 @@ def test_renderiza_uma_cena_de_verdade(tmp_path):
         time.sleep(0.05)
     url = f"http://127.0.0.1:{porta}"
 
-    # Envia o .blend pela API, como o painel faz.
     pedido = urllib.request.Request(f"{url}/api/jobs?name=Cubo&start=1&end=6&chunk=2", data=blend.read_bytes(),
                                     method="POST", headers={"X-Farm-Token": "segredo"})
     with urllib.request.urlopen(pedido) as r:

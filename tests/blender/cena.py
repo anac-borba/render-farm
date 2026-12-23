@@ -16,7 +16,7 @@ cena = bpy.context.scene
 cena.render.engine = "CYCLES"
 cena.cycles.device = "CPU"
 cena.cycles.samples = amostras
-cena.cycles.use_denoising = False  # o Blender do Ubuntu vem sem o OpenImageDenoise
+cena.cycles.use_denoising = False
 cena.render.resolution_x, cena.render.resolution_y, cena.render.resolution_percentage = 96, 54, 100
 cena.frame_start, cena.frame_end = 1, quadros
 

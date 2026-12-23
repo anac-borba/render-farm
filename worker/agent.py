@@ -10,10 +10,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-
 class Lost(Exception):
     """A tarefa deixou de ser deste worker (cancelada ou entregue a outro)."""
-
 
 class Agent:
     def __init__(self, server: str, renderer, name: str, token: str | None = None,
@@ -23,13 +21,11 @@ class Agent:
         self.cache = Path(cache_dir or tempfile.mkdtemp(prefix="farm-"))
         self.cache.mkdir(parents=True, exist_ok=True)
         self.poll, self.hb_every, self.log = poll, heartbeat, log
-        self.stop = threading.Event()   # desligar com calma: devolve a tarefa atual
-        self.dead = threading.Event()   # simula queda: para tudo sem avisar (usado nos testes e na demo)
+        self.stop = threading.Event()
+        self.dead = threading.Event()
         self.worker_id = None
         self.current = None
         self.lost = False
-
-    # ---------- HTTP ----------
 
     def _req(self, method: str, path: str, body=None, raw: bytes | None = None, headers=None):
         h = {"X-Farm-Token": self.token or "", **(headers or {})}
@@ -48,12 +44,8 @@ class Agent:
                 raise Lost(e.read().decode(errors="replace")) from None
             raise
 
-    # ---------- ciclo ----------
-
     def run(self) -> None:
         caps = {"renderer": self.renderer.name}
-        # O coordenador pode ainda estar subindo (ou a rede, voltando): tenta de novo
-        # com espera crescente, até 10 s entre tentativas, em vez de desistir.
         espera = 0.5
         while True:
             try:
@@ -61,7 +53,7 @@ class Agent:
                 break
             except (urllib.error.URLError, ConnectionError) as e:
                 if isinstance(e, urllib.error.HTTPError):
-                    raise  # token errado ou pedido inválido: tentar de novo não resolve
+                    raise
                 self.log(f"[{self.name}] coordenador inacessível ({e}); nova tentativa em {espera:.0f} s")
                 if self.stop.wait(espera):
                     return
@@ -96,7 +88,7 @@ class Agent:
         if task["simulate"]:
             return None
         path = self.cache / f"{task['blend_sha']}.blend"
-        if not path.exists():  # baixa uma vez e reaproveita nas próximas tarefas do mesmo trabalho
+        if not path.exists():
             data = self._req("GET", f"/api/blends/{task['blend_sha']}")
             tmp = path.with_suffix(".part")
             tmp.write_bytes(data)
@@ -137,5 +129,4 @@ class Agent:
                     pass
         finally:
             self.current = None
-            # A pasta de saída é só desta tarefa: apaga com o que tiver sobrado (quadro de uma falha, por exemplo).
             shutil.rmtree(out, ignore_errors=True)

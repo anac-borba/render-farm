@@ -11,7 +11,6 @@ import threading
 
 from playwright.sync_api import sync_playwright, expect
 
-
 def servir(pasta):
     class Silencioso(http.server.SimpleHTTPRequestHandler):
         def log_message(self, *a):
@@ -20,7 +19,6 @@ def servir(pasta):
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return f"http://127.0.0.1:{srv.server_address[1]}/"
-
 
 def rodar(verificar):
     url = servir(sys.argv[1])
@@ -37,15 +35,11 @@ def rodar(verificar):
         sys.exit("Erros de JavaScript na página:\n" + "\n".join(esperados))
     print("demonstração ok")
 
-
 def verificar(pg, expect):
-    # O Pyodide carrega o coordenador, as máquinas simuladas pegam tarefas e os quadros chegam.
     expect(pg.locator("#live")).to_contain_text("ao vivo", timeout=90000)
     expect(pg.locator("#workers")).to_contain_text("MacBook Air M4", timeout=30000)
     expect(pg.locator("#thumbs img").first).to_be_visible(timeout=60000)
-    # Uma máquina cai sozinha no meio do trabalho e os quadros dela voltam para a fila.
     expect(pg.locator("#log")).to_contain_text("voltaram para a fila", timeout=60000)
-
 
 if __name__ == "__main__":
     rodar(verificar)

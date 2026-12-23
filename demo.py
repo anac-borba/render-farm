@@ -15,22 +15,18 @@ URL = f"http://localhost:{PORT}"
 py = sys.executable
 procs = []
 
-
 def start(*args):
     p = subprocess.Popen([py, "-m", *args], env={**os.environ, "FARM_TOKEN": TOKEN})
     procs.append(p)
     return p
-
 
 def post(path, body=None):
     req = urllib.request.Request(URL + path, data=json.dumps(body).encode() if body else b"", method="POST",
                                  headers={"X-Farm-Token": TOKEN, "Content-Type": "application/json"})
     return json.loads(urllib.request.urlopen(req).read() or b"{}")
 
-
 def job_status():
     return json.loads(urllib.request.urlopen(URL + "/api/state").read())["jobs"][0]
-
 
 try:
     start("coordinator", "--port", str(PORT), "--data", "dados-demo", "--lease-ttl", "8")
@@ -55,6 +51,6 @@ try:
 except KeyboardInterrupt:
     pass
 finally:
-    for p in reversed(procs):  # workers primeiro, coordenador por último
+    for p in reversed(procs):
         p.terminate()
         p.wait(timeout=10)

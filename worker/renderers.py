@@ -9,11 +9,9 @@ from pathlib import Path
 
 from .png import png_bytes
 
-# Algarismos 3×5 para escrever o número do quadro na imagem simulada.
 DIGITS = {"0": "111101101101111", "1": "010110010010111", "2": "111001111100111", "3": "111001111001111",
           "4": "101101111001001", "5": "111100111001111", "6": "111100111101111", "7": "111001001001001",
           "8": "111101111101111", "9": "111101111001111"}
-
 
 class SimulatedRenderer:
     """Desenha um quadro de teste e espera um tempo, como se estivesse renderizando."""
@@ -48,7 +46,6 @@ class SimulatedRenderer:
         out.write_bytes(png_bytes(w, h, bytes(px)))
         return out
 
-
 class BlenderRenderer:
     """Chama o Blender em modo sem tela para renderizar um quadro."""
 
@@ -56,7 +53,6 @@ class BlenderRenderer:
 
     def __init__(self, blender: str | None = None, timeout: float = 3600, threads: int | None = None):
         self.blender = blender or shutil.which("blender")
-        # threads limita quantos núcleos o Blender usa (0 ou None: todos).
         self.threads = threads
         if not self.blender:
             raise RuntimeError("Blender não encontrado. Instale ou passe --blender /caminho/do/blender")

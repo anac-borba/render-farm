@@ -44,14 +44,11 @@ CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, ts REAL NOT NULL, kin
 
 MAX_FRAMES = 10_000
 
-
 class Conflict(Exception):
     """A operação não vale mais: tarefa de outro worker, cancelada ou já concluída."""
 
-
 class NotFound(Exception):
     pass
-
 
 class Farm:
     def __init__(self, path: str = ":memory:", clock=time.time, lease_ttl: float = 30.0,
@@ -66,8 +63,6 @@ class Farm:
         if path != ":memory:":
             self.db.execute("PRAGMA journal_mode=WAL")
         self.db.executescript(SCHEMA)
-
-    # ---------- infraestrutura ----------
 
     @contextmanager
     def _tx(self):
@@ -86,8 +81,6 @@ class Farm:
     def _worker_name(self, db, worker_id) -> str:
         row = db.execute("SELECT name FROM workers WHERE id = ?", (worker_id,)).fetchone()
         return row["name"] if row else str(worker_id)
-
-    # ---------- trabalhos ----------
 
     def create_job(self, name: str, frame_start: int, frame_end: int, chunk: int = 5, priority: int = 0,
                    blend_sha: str | None = None, simulate: bool = False) -> int:
@@ -135,8 +128,6 @@ class Farm:
                 self._log(db, "job", f"{n} tarefa(s) de “{job['name']}” voltaram para a fila")
             return n
 
-    # ---------- workers ----------
-
     def register_worker(self, name: str, caps: dict | None = None) -> str:
         worker_id = secrets.token_hex(4)
         name = (name or "").strip()[:60] or worker_id
@@ -162,8 +153,6 @@ class Farm:
         limit = self.clock() - self.offline_after
         return {r["id"] for r in db.execute("SELECT id FROM workers WHERE last_seen >= ?", (limit,))}
 
-    # ---------- tarefas ----------
-
     def lease(self, worker_id: str) -> dict | None:
         self.reap()
         with self._tx() as db:
@@ -175,7 +164,6 @@ class Farm:
                 "SELECT t.*, j.simulate, j.blend_sha, j.name AS job_name FROM tasks t JOIN jobs j ON j.id = t.job_id "
                 "WHERE t.status = 'pending' AND j.status IN ('queued','running') "
                 "ORDER BY j.priority DESC, j.created_at, j.id, t.frame_start LIMIT 50").fetchall()
-            # Uma tarefa que falhou nesta máquina vai, se possível, para outra.
             task = next((r for r in rows if not (r["last_failed_worker"] == worker_id and others_online)), None)
             if task is None:
                 return None
@@ -201,12 +189,10 @@ class Farm:
             task = self._owned(db, task_id, token)
             if not task["frame_start"] <= frame <= task["frame_end"]:
                 raise ValueError("quadro fora desta tarefa")
-            # Tempo vem do worker: descarta valores impossíveis (negativo, NaN, infinito, mais de um dia).
             seconds = seconds if 0 <= seconds <= 86400 else 0.0
             antes = db.execute("SELECT seconds FROM frames WHERE job_id = ? AND frame = ?", (task["job_id"], frame)).fetchone()
             db.execute("INSERT OR REPLACE INTO frames (job_id, frame, path, worker_id, seconds, task_id) VALUES (?,?,?,?,?,?)",
                        (task["job_id"], frame, path, task["worker_id"], seconds, task_id))
-            # Reenvio do mesmo quadro (rede instável) não conta duas vezes nas estatísticas.
             novo = 0 if antes else 1
             db.execute("UPDATE workers SET frames_done = frames_done + ?, render_seconds = render_seconds + ? WHERE id = ?",
                        (novo, seconds - (antes[0] if antes else 0), task["worker_id"]))
@@ -269,8 +255,6 @@ class Farm:
                 db.execute("UPDATE workers SET current_task = NULL WHERE id = ? AND current_task = ?", (task["worker_id"], task["id"]))
                 self._failed(db, task, "o worker parou de responder")
             return len(expired)
-
-    # ---------- leitura ----------
 
     def state(self) -> dict:
         with self.lock:
