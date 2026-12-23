@@ -1,0 +1,20 @@
+{
+  "quadros": 16,
+  "amostras": 32,
+  "nucleos_da_maquina": 2,
+  "blender": "Blender 4.0.2",
+  "resultados": [
+    {
+      "workers": 1,
+      "segundos": 12.3,
+      "aceleracao": 1.0,
+      "eficiencia": 1.0
+    },
+    {
+      "workers": 2,
+      "segundos": 6.9,
+      "aceleracao": 1.78,
+      "eficiencia": 0.89
+    }
+  ]
+}

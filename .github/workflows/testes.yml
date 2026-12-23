@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -35,3 +36,33 @@ jobs:
       - run: blender --version | head -1
       - run: pip install -r requirements.txt -r requirements-dev.txt
       - run: pytest -q -rs tests/test_blender_real.py
+
+  docker:
+    name: Coordenador e workers com Docker
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Subir o coordenador e dois workers
+        env:
+          FARM_TOKEN: segredo-do-ci
+        run: |
+          docker compose up -d --build
+          for i in $(seq 1 60); do
+            n=$(curl -fs localhost:8000/api/state | python3 -c "import sys,json; print(sum(w['online'] for w in json.load(sys.stdin)['workers']))" 2>/dev/null || echo 0)
+            [ "$n" = "2" ] && echo "2 workers conectados" && exit 0
+            sleep 2
+          done
+          docker compose logs; exit 1
+
+  medicao:
+    name: Medição de ganho com o Blender
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends blender
+      - run: pip install -r requirements.txt
+      - run: python benchmark/medir.py --quadros 24 --workers 1 2 4 | tee -a "$GITHUB_STEP_SUMMARY"

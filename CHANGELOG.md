@@ -2,6 +2,12 @@
 
 Todas as versões do projeto, da mais nova para a mais antiga.
 
+
+## 1.2.0 — 22/12/2026
+
+- Docker: imagem com o Blender e `docker-compose.yml` com coordenador e workers; o CI confere que os workers se conectam.
+- `--threads` no worker, para limitar os núcleos que o Blender usa.
+- Medição de ganho com o Blender de verdade (`benchmark/medir.py`): 1,78× com 2 workers.
 ## 1.1.0 — 22/12/2026
 
 - Teste com o Blender de verdade: renderiza uma cena gerada por script, com dois workers, e roda num job próprio do CI.

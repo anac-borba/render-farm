@@ -1,0 +1,21 @@
+# Sobe o coordenador e dois workers numa máquina só, para testar:
+#   FARM_TOKEN=segredo docker compose up --build
+# Para usar várias máquinas, rode só o coordenador numa delas e, nas outras:
+#   docker run -e FARM_TOKEN=segredo render-farm python -m worker --server http://IP-DO-COORDENADOR:8000
+services:
+  coordenador:
+    build: .
+    ports: ["8000:8000"]
+    environment:
+      FARM_TOKEN: ${FARM_TOKEN:?defina FARM_TOKEN}
+    volumes: ["dados:/app/dados"]
+  worker:
+    build: .
+    command: ["python", "-m", "worker", "--server", "http://coordenador:8000"]
+    environment:
+      FARM_TOKEN: ${FARM_TOKEN:?defina FARM_TOKEN}
+    depends_on: [coordenador]
+    deploy:
+      replicas: 2
+volumes:
+  dados:

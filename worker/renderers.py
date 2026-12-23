@@ -54,8 +54,10 @@ class BlenderRenderer:
 
     name = "blender"
 
-    def __init__(self, blender: str | None = None, timeout: float = 3600):
+    def __init__(self, blender: str | None = None, timeout: float = 3600, threads: int | None = None):
         self.blender = blender or shutil.which("blender")
+        # threads limita quantos núcleos o Blender usa (0 ou None: todos).
+        self.threads = threads
         if not self.blender:
             raise RuntimeError("Blender não encontrado. Instale ou passe --blender /caminho/do/blender")
         self.timeout = timeout
@@ -64,7 +66,10 @@ class BlenderRenderer:
         if blend is None:
             raise RuntimeError("tarefa sem arquivo .blend")
         pattern = out_dir / "f_#####"
-        cmd = [self.blender, "-b", str(blend), "-o", str(pattern), "-F", "PNG", "-x", "1", "-f", str(frame)]
+        cmd = [self.blender, "-b", str(blend), "-o", str(pattern), "-F", "PNG", "-x", "1"]
+        if self.threads:
+            cmd += ["-t", str(self.threads)]
+        cmd += ["-f", str(frame)]
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=self.timeout)
         out = out_dir / f"f_{frame:05d}.png"
         if r.returncode != 0 or not out.exists():

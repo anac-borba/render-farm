@@ -1,28 +1,31 @@
 """Monta uma cena mínima e salva como .blend: um cubo que gira, câmera e luz.
 
-Uso: blender -b --factory-startup --python tests/blender/cena.py -- saida.blend
+Uso: blender -b --factory-startup --python tests/blender/cena.py -- saida.blend [quadros] [amostras]
 """
 import math
 import sys
 
 import bpy
 
-saida = sys.argv[sys.argv.index("--") + 1]
+args = sys.argv[sys.argv.index("--") + 1:]
+saida = args[0]
+quadros = int(args[1]) if len(args) > 1 else 6
+amostras = int(args[2]) if len(args) > 2 else 4
 bpy.ops.wm.read_factory_settings(use_empty=True)
 cena = bpy.context.scene
 cena.render.engine = "CYCLES"
 cena.cycles.device = "CPU"
-cena.cycles.samples = 4
+cena.cycles.samples = amostras
 cena.cycles.use_denoising = False  # o Blender do Ubuntu vem sem o OpenImageDenoise
 cena.render.resolution_x, cena.render.resolution_y, cena.render.resolution_percentage = 96, 54, 100
-cena.frame_start, cena.frame_end = 1, 6
+cena.frame_start, cena.frame_end = 1, quadros
 
 bpy.ops.mesh.primitive_cube_add(size=1.5)
 cubo = bpy.context.object
 cubo.rotation_euler = (0.4, 0, 0)
 cubo.keyframe_insert("rotation_euler", frame=1)
 cubo.rotation_euler = (0.4, 0, math.pi / 2)
-cubo.keyframe_insert("rotation_euler", frame=6)
+cubo.keyframe_insert("rotation_euler", frame=quadros)
 
 bpy.ops.object.camera_add(location=(4, -4, 3))
 camera = bpy.context.object

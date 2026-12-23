@@ -26,6 +26,17 @@ Rendering an animation takes hours on one computer, yet most people have other i
 5. Frames and completion are only accepted with the current token (a *fencing token*), so a late worker is rejected and cannot overwrite the work of whoever took over.
 6. A task that fails 3 times is marked as failed without blocking the rest of the job, and can be resubmitted from the dashboard.
 
+## How much faster
+
+Real measurement with Blender 4.0 ([`benchmark/medir.py`](benchmark/medir.py)): a 16-frame Cycles animation, with each worker limited to 1 core (`--threads 1`), as if each one were a separate machine.
+
+| Workers | Total time | Speedup | Efficiency |
+| --- | --- | --- | --- |
+| 1 | 12.3 s | 1.00× | 100% |
+| 2 | 6.9 s | 1.78× | 89% |
+
+The 11% missing from a perfect 2× is the cost of coordination: Blender starts from scratch for every frame, the worker downloads the `.blend` once and uploads each PNG to the coordinator. To measure more workers, run the "Medição de ganho" job in Actions (4-core machine, 1, 2 and 4 workers).
+
 ## Decisions
 
 | Decision | Reason | Cost |
@@ -60,6 +71,14 @@ With real Blender on several computers of the same network:
 python -m coordinator --token a-secret                                   # on the coordinating machine
 python -m worker --server http://COORDINATOR-IP:8000 --name "Living room PC" --token a-secret   # on each worker
 ```
+
+### With Docker
+
+```bash
+FARM_TOKEN=secret docker compose up --build    # coordinator + 2 workers on one machine
+```
+
+On several machines, run the coordinator on one and, on each of the others, `docker run -e FARM_TOKEN=secret render-farm python -m worker --server http://COORDINATOR-IP:8000`. The image includes Blender. CI starts the compose setup and checks that both workers connect.
 
 ## Known limits
 

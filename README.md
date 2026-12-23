@@ -37,6 +37,17 @@ flowchart LR
 5. Quadros e conclusão só são aceitos com a ficha atual. Um worker que volta atrasado é recusado e não sobrescreve o trabalho de quem assumiu.
 6. Uma tarefa que falha 3 vezes é marcada como falha, sem travar o resto do trabalho, e pode ser reenviada pelo painel.
 
+## Quanto acelera
+
+Medição real com o Blender 4.0 ([`benchmark/medir.py`](benchmark/medir.py)): uma animação de 16 quadros no Cycles, com cada worker limitado a 1 núcleo (`--threads 1`), como se cada um fosse uma máquina separada.
+
+| Workers | Tempo total | Aceleração | Eficiência |
+| --- | --- | --- | --- |
+| 1 | 12,3 s | 1,00× | 100% |
+| 2 | 6,9 s | 1,78× | 89% |
+
+Os 11% que faltam para dobrar são o custo da coordenação: o Blender abre do zero a cada quadro, o worker baixa o `.blend` uma vez e envia cada PNG ao coordenador. Para medir com mais workers, rode o job "Medição de ganho" no Actions (máquina de 4 núcleos, 1, 2 e 4 workers).
+
 ## Decisões
 
 | Decisão | Motivo | Custo |
@@ -81,6 +92,14 @@ python -m worker --server http://IP-DO-COORDENADOR:8000 --name "PC da sala" --to
 ```
 
 Envie o `.blend` pelo painel. Os quadros prontos ficam em `dados/frames/`.
+
+### Com Docker
+
+```bash
+FARM_TOKEN=segredo docker compose up --build    # coordenador + 2 workers numa máquina
+```
+
+Em várias máquinas, rode o coordenador numa delas e, em cada uma das outras, `docker run -e FARM_TOKEN=segredo render-farm python -m worker --server http://IP-DO-COORDENADOR:8000`. A imagem já traz o Blender. O CI sobe o compose e confere que os dois workers se conectam.
 
 ## Limites
 
