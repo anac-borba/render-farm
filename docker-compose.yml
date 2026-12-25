@@ -9,12 +9,21 @@ services:
     environment:
       FARM_TOKEN: ${FARM_TOKEN:?defina FARM_TOKEN}
     volumes: ["dados:/app/dados"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/healthz', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
   worker:
     build: .
     command: ["python", "-m", "worker", "--server", "http://coordenador:8000"]
     environment:
       FARM_TOKEN: ${FARM_TOKEN:?defina FARM_TOKEN}
-    depends_on: [coordenador]
+    depends_on:
+      coordenador:
+        condition: service_healthy
+    restart: unless-stopped
     deploy:
       replicas: 2
 volumes:

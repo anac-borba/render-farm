@@ -26,12 +26,12 @@ def post(path, body=None):
     return json.loads(urllib.request.urlopen(req).read() or b"{}")
 
 def job_status():
-    return json.loads(urllib.request.urlopen(URL + "/api/state").read())["jobs"][0]
+    return json.loads(urllib.request.urlopen(urllib.request.Request(URL + "/api/state", headers={"X-Farm-Token": TOKEN})).read())["jobs"][0]
 
 try:
     start("coordinator", "--port", str(PORT), "--data", "dados-demo", "--lease-ttl", "8")
     time.sleep(2)
-    print(f"Painel: {URL}")
+    print(f"Painel: {URL}   (token: {TOKEN})")
     workers = {
         "PC da Ana · RTX 2060": start("worker", "--server", URL, "--name", "PC da Ana · RTX 2060", "--simulate", "0.6"),
         "MacBook Air M4": start("worker", "--server", URL, "--name", "MacBook Air M4", "--simulate", "0.9"),

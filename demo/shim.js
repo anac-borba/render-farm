@@ -43,6 +43,7 @@ def renderizar(frame, hue, pasta):
     const metodo = (opts.method || 'GET').toUpperCase();
     try {
       let m;
+      if (metodo === 'GET' && caminho === '/api/state') return json(200, chamar('state'));
       if (metodo === 'GET' && (m = caminho.match(/^\/api\/jobs\/(\d+)$/))) return json(200, chamar('job_detail', +m[1]));
       if (metodo === 'POST' && caminho === '/api/jobs') {
         if (opts.body) return json(400, { detail: 'Nesta demonstração, só dá para criar trabalhos simulados.' });

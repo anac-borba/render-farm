@@ -1,6 +1,8 @@
 """Worker: pede tarefas ao coordenador, renderiza e envia os quadros. Usa só a biblioteca padrão."""
 from __future__ import annotations
 
+import hashlib
+import http.client
 import json
 import shutil
 import tempfile
@@ -10,8 +12,17 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+QUEDAS = (OSError, http.client.HTTPException)
+
 class Lost(Exception):
     """A tarefa deixou de ser deste worker (cancelada ou entregue a outro)."""
+
+def _sha256(path: Path) -> str:
+    soma = hashlib.sha256()
+    with path.open("rb") as f:
+        while parte := f.read(1 << 20):
+            soma.update(parte)
+    return soma.hexdigest()
 
 class Agent:
     def __init__(self, server: str, renderer, name: str, token: str | None = None,
@@ -26,8 +37,9 @@ class Agent:
         self.worker_id = None
         self.current = None
         self.lost = False
+        self.conferidos = set()
 
-    def _req(self, method: str, path: str, body=None, raw: bytes | None = None, headers=None):
+    def _req(self, method: str, path: str, body=None, raw: bytes | None = None, headers=None, destino: Path | None = None):
         h = {"X-Farm-Token": self.token or "", **(headers or {})}
         data = raw
         if body is not None:
@@ -35,6 +47,10 @@ class Agent:
         req = urllib.request.Request(self.server + path, data=data, method=method, headers=h)
         try:
             with urllib.request.urlopen(req, timeout=60) as r:
+                if destino:
+                    with destino.open("wb") as f:
+                        shutil.copyfileobj(r, f)
+                    return None
                 content = r.read()
                 if r.status == 204 or not content:
                     return None
@@ -44,33 +60,49 @@ class Agent:
                 raise Lost(e.read().decode(errors="replace")) from None
             raise
 
-    def run(self) -> None:
-        caps = {"renderer": self.renderer.name}
+    def _insistir(self, *args, **kwargs):
+        """Repete o pedido enquanto o problema for da rede ou do coordenador, e não do pedido em si."""
         espera = 0.5
         while True:
             try:
-                self.worker_id = self._req("POST", "/api/workers", {"name": self.name, "caps": caps})["id"]
-                break
-            except (urllib.error.URLError, ConnectionError) as e:
-                if isinstance(e, urllib.error.HTTPError):
+                return self._req(*args, **kwargs)
+            except QUEDAS as e:
+                if isinstance(e, urllib.error.HTTPError) and e.code < 500:
                     raise
-                self.log(f"[{self.name}] coordenador inacessível ({e}); nova tentativa em {espera:.0f} s")
-                if self.stop.wait(espera):
-                    return
+                if self.dead.is_set() or self.stop.is_set():
+                    raise
+                if self.lost:
+                    raise Lost("tarefa cancelada ou reatribuída") from None
+                self.log(f"[{self.name}] coordenador inacessível ({e}); nova tentativa em {espera:g} s")
+                self.stop.wait(espera)
                 espera = min(espera * 2, 10)
+
+    def _registrar(self) -> None:
+        self.lost = False
+        self.worker_id = self._insistir("POST", "/api/workers", {"name": self.name, "caps": {"renderer": self.renderer.name}})["id"]
         self.log(f"[{self.name}] registrado como {self.worker_id}")
-        threading.Thread(target=self._heartbeats, daemon=True).start()
-        while not (self.stop.is_set() or self.dead.is_set()):
-            try:
-                task = self._req("POST", f"/api/workers/{self.worker_id}/lease")
-            except (urllib.error.URLError, ConnectionError) as e:
-                self.log(f"[{self.name}] coordenador fora do ar ({e}); tentando de novo")
-                self.stop.wait(self.poll * 2)
-                continue
-            if not task:
-                self.stop.wait(self.poll)
-                continue
-            self._work(task)
+
+    def run(self) -> None:
+        try:
+            self._registrar()
+            threading.Thread(target=self._heartbeats, daemon=True).start()
+            while not (self.stop.is_set() or self.dead.is_set()):
+                self.lost = False
+                try:
+                    task = self._insistir("POST", f"/api/workers/{self.worker_id}/lease")
+                except urllib.error.HTTPError as e:
+                    if e.code != 404:
+                        raise
+                    self.log(f"[{self.name}] o coordenador não me conhece mais; registrando de novo")
+                    self._registrar()
+                    continue
+                if task:
+                    self._work(task)
+                else:
+                    self.stop.wait(self.poll)
+        except QUEDAS:
+            if not (self.stop.is_set() or self.dead.is_set()):
+                raise
 
     def _heartbeats(self) -> None:
         while not (self.stop.is_set() or self.dead.is_set()):
@@ -87,12 +119,18 @@ class Agent:
     def _blend(self, task) -> Path | None:
         if task["simulate"]:
             return None
-        path = self.cache / f"{task['blend_sha']}.blend"
-        if not path.exists():
-            data = self._req("GET", f"/api/blends/{task['blend_sha']}")
+        sha = task["blend_sha"]
+        path = self.cache / f"{sha}.blend"
+        if sha in self.conferidos and path.exists():
+            return path
+        if not path.exists() or _sha256(path) != sha:
             tmp = path.with_suffix(".part")
-            tmp.write_bytes(data)
+            self._insistir("GET", f"/api/blends/{sha}", destino=tmp)
+            if _sha256(tmp) != sha:
+                tmp.unlink()
+                raise RuntimeError("o arquivo .blend chegou corrompido")
             tmp.replace(path)
+        self.conferidos.add(sha)
         return path
 
     def _work(self, task) -> None:
@@ -112,19 +150,22 @@ class Agent:
                     return
                 t0 = time.monotonic()
                 png = self.renderer.render(blend, f, out)
-                self._req("PUT", f"/api/tasks/{tid}/frames/{f}", raw=png.read_bytes(),
-                          headers={"X-Task-Token": tok, "X-Render-Seconds": f"{time.monotonic() - t0:.3f}",
-                                   "Content-Type": "image/png"})
+                self._insistir("PUT", f"/api/tasks/{tid}/frames/{f}", raw=png.read_bytes(),
+                               headers={"X-Task-Token": tok, "X-Render-Seconds": f"{time.monotonic() - t0:.3f}",
+                                        "Content-Type": "image/png"})
                 png.unlink(missing_ok=True)
             if not self.dead.is_set():
-                self._req("POST", f"/api/tasks/{tid}/complete", {"token": tok})
+                self._insistir("POST", f"/api/tasks/{tid}/complete", {"token": tok})
         except Lost as e:
             self.log(f"[{self.name}] parei a tarefa: {e}")
         except Exception as e:
             if not self.dead.is_set():
                 self.log(f"[{self.name}] erro: {e}")
                 try:
-                    self._req("POST", f"/api/tasks/{tid}/fail", {"token": tok, "error": str(e)[:300]})
+                    if self.stop.is_set():
+                        self._req("POST", f"/api/tasks/{tid}/release", {"token": tok})
+                    else:
+                        self._insistir("POST", f"/api/tasks/{tid}/fail", {"token": tok, "error": str(e)[:300]})
                 except Exception:
                     pass
         finally:

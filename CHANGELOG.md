@@ -2,6 +2,19 @@
 
 Todas as versões do projeto, da mais nova para a mais antiga.
 
+## 1.5.0 — 25/12/2026
+
+- **Segurança:** com `--token`, o painel agora pede o token. Antes, qualquer pessoa na rede via os trabalhos, os quadros e o vídeo. O navegador guarda uma sessão assinada de 30 dias, e não o token. Quem consulta `/api/state` por script precisa enviar `X-Farm-Token`.
+- **Segurança:** o Blender roda com `--disable-autoexec`, e o painel tem uma política que só executa o próprio script.
+- Correção: arquivos `.blend` salvos com compressão eram recusados.
+- Correção: um quadro cortado no caminho era aceito. Agora o coordenador confere as somas do PNG.
+- Correção: se o disco falhasse ao salvar o quadro, ele contava como pronto mesmo sem existir.
+- Correção: uma queda do coordenador durante o envio gastava uma tentativa da tarefa. O worker agora repete o envio.
+- Correção: se o banco fosse apagado, os workers ligados nunca mais recebiam tarefas. Agora se registram de novo.
+- Correção: Ctrl+C no meio de um quadro do Blender contava como falha.
+- O `.blend` baixado é conferido pelo SHA-256 e, dos dois lados, vai para o disco aos poucos em vez de caber inteiro na memória.
+- `/healthz` para monitoramento, usado também pelo Docker Compose.
+
 ## 1.4.0 — 25/12/2026
 
 - Correção: "quadros por minuto" agora é calculado no coordenador. Antes, contava só o que a aba tinha visto e mostrava 0 para quem acabava de abrir o painel.
