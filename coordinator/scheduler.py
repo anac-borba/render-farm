@@ -36,7 +36,7 @@ CREATE TABLE IF NOT EXISTS workers (
   last_seen REAL NOT NULL, current_task INTEGER, frames_done INTEGER NOT NULL DEFAULT 0, render_seconds REAL NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS frames (
-  job_id INTEGER NOT NULL, frame INTEGER NOT NULL, path TEXT NOT NULL, worker_id TEXT, seconds REAL, task_id INTEGER,
+  job_id INTEGER NOT NULL, frame INTEGER NOT NULL, path TEXT NOT NULL, worker_id TEXT, seconds REAL, task_id INTEGER, done_at REAL,
   PRIMARY KEY (job_id, frame)
 );
 CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, ts REAL NOT NULL, kind TEXT NOT NULL, message TEXT NOT NULL);
@@ -63,6 +63,8 @@ class Farm:
         if path != ":memory:":
             self.db.execute("PRAGMA journal_mode=WAL")
         self.db.executescript(SCHEMA)
+        if "done_at" not in {c["name"] for c in self.db.execute("PRAGMA table_info(frames)")}:
+            self.db.execute("ALTER TABLE frames ADD COLUMN done_at REAL")
 
     @contextmanager
     def _tx(self):
@@ -191,8 +193,8 @@ class Farm:
                 raise ValueError("quadro fora desta tarefa")
             seconds = seconds if 0 <= seconds <= 86400 else 0.0
             antes = db.execute("SELECT seconds FROM frames WHERE job_id = ? AND frame = ?", (task["job_id"], frame)).fetchone()
-            db.execute("INSERT OR REPLACE INTO frames (job_id, frame, path, worker_id, seconds, task_id) VALUES (?,?,?,?,?,?)",
-                       (task["job_id"], frame, path, task["worker_id"], seconds, task_id))
+            db.execute("INSERT OR REPLACE INTO frames (job_id, frame, path, worker_id, seconds, task_id, done_at) VALUES (?,?,?,?,?,?,?)",
+                       (task["job_id"], frame, path, task["worker_id"], seconds, task_id, self.clock()))
             novo = 0 if antes else 1
             db.execute("UPDATE workers SET frames_done = frames_done + ?, render_seconds = render_seconds + ? WHERE id = ?",
                        (novo, seconds - (antes[0] if antes else 0), task["worker_id"]))
@@ -286,7 +288,15 @@ class Farm:
                              "frames_done": done[0], "frames_failed": failed_frames, "tasks": counts, "eta_seconds": eta,
                              "created_at": j["created_at"], "started_at": j["started_at"], "finished_at": j["finished_at"]})
             events = [dict(r) for r in db.execute("SELECT ts, kind, message FROM events ORDER BY id DESC LIMIT 30")]
-            return {"now": now, "workers": workers, "jobs": jobs, "events": events}
+            return {"now": now, "workers": workers, "jobs": jobs, "events": events, "frames_per_minute": self._frames_per_minute(db, now)}
+
+    @staticmethod
+    def _frames_per_minute(db, now: float) -> float:
+        since = now - 60
+        started = db.execute("SELECT MIN(started_at) FROM jobs WHERE started_at IS NOT NULL AND (finished_at IS NULL OR finished_at > ?)", (since,)).fetchone()[0]
+        done = db.execute("SELECT COUNT(*) FROM frames WHERE done_at > ?", (since,)).fetchone()[0]
+        window = now - max(since, started if started is not None else since)
+        return done * 60 / max(5.0, window)
 
     def job_detail(self, job_id: int) -> dict:
         with self.lock:

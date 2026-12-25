@@ -111,6 +111,8 @@ def renderizar(frame, hue, pasta):
   const barra = () => {
     const b = document.createElement('div');
     b.id = 'demo';
+    b.setAttribute('role', 'region');
+    b.setAttribute('aria-label', 'Sobre a demonstração');
     b.innerHTML = `<span><b>Demonstração</b> · o coordenador de verdade, em Python, roda no seu navegador (Pyodide). As três máquinas são simuladas.</span>
       <button type="button" id="dDerrubar">Derrubar uma máquina</button><button type="button" id="dReligar">Religar todas</button>
       <a href="https://github.com/anac-borba/render-farm">Código no GitHub</a>`;

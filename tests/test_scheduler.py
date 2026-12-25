@@ -155,3 +155,24 @@ def test_reenvio_do_mesmo_quadro_nao_conta_duas_vezes(farm):
     maquina = farm.state()["workers"][0]
     assert maquina["frames_done"] == 2
     assert maquina["avg_seconds"] == 1.0
+
+def test_quadros_por_minuto_nao_depende_de_quando_o_painel_abriu(farm):
+    w = farm.register_worker("a")
+    assert farm.state()["frames_per_minute"] == 0
+    farm.create_job("Teste", 1, 10, chunk=5, simulate=True)
+    task = farm.lease(w)
+    farm.clock_.t += 10
+    done_task(farm, task)
+    assert farm.state()["frames_per_minute"] == 30
+    farm.clock_.t += 120
+    assert farm.state()["frames_per_minute"] == 0
+
+def test_banco_de_uma_versao_anterior_ganha_a_coluna_nova(tmp_path):
+    import sqlite3
+    caminho = tmp_path / "farm.db"
+    velho = sqlite3.connect(caminho)
+    velho.execute("CREATE TABLE frames (job_id INTEGER NOT NULL, frame INTEGER NOT NULL, path TEXT NOT NULL, worker_id TEXT, seconds REAL, task_id INTEGER, PRIMARY KEY (job_id, frame))")
+    velho.execute("INSERT INTO frames VALUES (1, 1, '/tmp/1.png', 'w', 1.0, 1)")
+    velho.commit()
+    velho.close()
+    assert Farm(str(caminho)).state()["frames_per_minute"] == 0
