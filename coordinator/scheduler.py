@@ -65,6 +65,8 @@ class Farm:
         self.db.executescript(SCHEMA)
         if "done_at" not in {c["name"] for c in self.db.execute("PRAGMA table_info(frames)")}:
             self.db.execute("ALTER TABLE frames ADD COLUMN done_at REAL")
+        if "maquina" not in {c["name"] for c in self.db.execute("PRAGMA table_info(workers)")}:
+            self.db.execute("ALTER TABLE workers ADD COLUMN maquina TEXT")
 
     @contextmanager
     def _tx(self):
@@ -130,20 +132,28 @@ class Farm:
                 self._log(db, "job", f"{n} tarefa(s) de “{job['name']}” voltaram para a fila")
             return n
 
-    def register_worker(self, name: str, caps: dict | None = None) -> str:
+    def register_worker(self, name: str, caps: dict | None = None, maquina: str | None = None) -> str:
         worker_id = secrets.token_hex(4)
         name = (name or "").strip()[:60] or worker_id
         with self._tx() as db:
             now = self.clock()
-            db.execute("INSERT INTO workers (id, name, caps, registered_at, last_seen) VALUES (?,?,?,?,?)",
-                       (worker_id, name, json.dumps(caps or {}), now, now))
+            db.execute("INSERT INTO workers (id, name, caps, registered_at, last_seen, maquina) VALUES (?,?,?,?,?,?)",
+                       (worker_id, name, json.dumps(caps or {}), now, now, maquina))
             self._log(db, "worker", f"{name} entrou na farm")
         return worker_id
 
-    def heartbeat(self, worker_id: str, task_id: int | None = None, token: str | None = None) -> bool:
+    def _da_maquina(self, db, worker_id: str, maquina: str | None) -> bool:
+        """Com certificados, uma máquina só mexe nos workers que ela mesma registrou."""
+        if maquina is None:
+            return True
+        w = db.execute("SELECT maquina FROM workers WHERE id = ?", (worker_id,)).fetchone()
+        return bool(w) and w["maquina"] == maquina
+
+    def heartbeat(self, worker_id: str, task_id: int | None = None, token: str | None = None, maquina: str | None = None) -> bool:
         """Mantém o worker online e renova o empréstimo da tarefa. Devolve False se a tarefa não é mais dele."""
         with self._tx() as db:
-            if not db.execute("UPDATE workers SET last_seen = ? WHERE id = ?", (self.clock(), worker_id)).rowcount:
+            if (not self._da_maquina(db, worker_id, maquina)
+                    or not db.execute("UPDATE workers SET last_seen = ? WHERE id = ?", (self.clock(), worker_id)).rowcount):
                 raise NotFound
             if task_id is None:
                 return True
@@ -155,11 +165,12 @@ class Farm:
         limit = self.clock() - self.offline_after
         return {r["id"] for r in db.execute("SELECT id FROM workers WHERE last_seen >= ?", (limit,))}
 
-    def lease(self, worker_id: str) -> dict | None:
+    def lease(self, worker_id: str, maquina: str | None = None) -> dict | None:
         self.reap()
         with self._tx() as db:
             now = self.clock()
-            if not db.execute("UPDATE workers SET last_seen = ? WHERE id = ?", (now, worker_id)).rowcount:
+            if (not self._da_maquina(db, worker_id, maquina)
+                    or not db.execute("UPDATE workers SET last_seen = ? WHERE id = ?", (now, worker_id)).rowcount):
                 raise NotFound
             others_online = len(self._online_ids(db) - {worker_id}) > 0
             rows = db.execute(
@@ -178,17 +189,18 @@ class Farm:
                     "frame_start": task["frame_start"], "frame_end": task["frame_end"], "attempt": task["attempts"] + 1,
                     "simulate": bool(task["simulate"]), "blend_sha": task["blend_sha"], "lease_ttl": self.lease_ttl}
 
-    def _owned(self, db, task_id: int, token: str):
+    def _owned(self, db, task_id: int, token: str, maquina: str | None = None):
         task = db.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
         if not task:
             raise NotFound
-        if task["status"] != "leased" or not token or not secrets.compare_digest(task["token"] or "", token):
+        if task["status"] != "leased" or not token or not secrets.compare_digest(task["token"] or "", token) \
+                or not self._da_maquina(db, task["worker_id"], maquina):
             raise Conflict("esta tarefa não pertence mais a este worker")
         return task
 
-    def add_frame(self, task_id: int, token: str, frame: int, path: str, seconds: float, salvar=None) -> None:
+    def add_frame(self, task_id: int, token: str, frame: int, path: str, seconds: float, salvar=None, maquina: str | None = None) -> None:
         with self._tx() as db:
-            task = self._owned(db, task_id, token)
+            task = self._owned(db, task_id, token, maquina)
             if not task["frame_start"] <= frame <= task["frame_end"]:
                 raise ValueError("quadro fora desta tarefa")
             seconds = seconds if 0 <= seconds <= 86400 else 0.0
@@ -201,9 +213,9 @@ class Farm:
             db.execute("UPDATE workers SET frames_done = frames_done + ?, render_seconds = render_seconds + ? WHERE id = ?",
                        (novo, seconds - (antes[0] if antes else 0), task["worker_id"]))
 
-    def complete(self, task_id: int, token: str) -> None:
+    def complete(self, task_id: int, token: str, maquina: str | None = None) -> None:
         with self._tx() as db:
-            task = self._owned(db, task_id, token)
+            task = self._owned(db, task_id, token, maquina)
             have = db.execute("SELECT COUNT(*) FROM frames WHERE job_id = ? AND frame BETWEEN ? AND ?",
                               (task["job_id"], task["frame_start"], task["frame_end"])).fetchone()[0]
             if have < task["frame_end"] - task["frame_start"] + 1:
@@ -212,16 +224,16 @@ class Farm:
             db.execute("UPDATE workers SET current_task = NULL WHERE id = ?", (task["worker_id"],))
             self._finish_if_done(db, task["job_id"])
 
-    def fail(self, task_id: int, token: str, error: str) -> None:
+    def fail(self, task_id: int, token: str, error: str, maquina: str | None = None) -> None:
         with self._tx() as db:
-            task = self._owned(db, task_id, token)
+            task = self._owned(db, task_id, token, maquina)
             db.execute("UPDATE workers SET current_task = NULL WHERE id = ?", (task["worker_id"],))
             self._failed(db, task, (error or "erro sem detalhes")[:500])
 
-    def release(self, task_id: int, token: str) -> None:
+    def release(self, task_id: int, token: str, maquina: str | None = None) -> None:
         """O worker vai desligar com calma: devolve a tarefa sem contar como falha."""
         with self._tx() as db:
-            task = self._owned(db, task_id, token)
+            task = self._owned(db, task_id, token, maquina)
             db.execute("UPDATE tasks SET status = 'pending', worker_id = NULL, token = NULL, lease_expires = NULL, "
                        "attempts = MAX(0, attempts - 1) WHERE id = ?", (task_id,))
             db.execute("UPDATE workers SET current_task = NULL WHERE id = ?", (task["worker_id"],))

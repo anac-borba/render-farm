@@ -7,3 +7,4 @@ dados-demo/
 .DS_Store
 .coverage
 _site/
+certs/

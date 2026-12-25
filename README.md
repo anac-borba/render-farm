@@ -56,6 +56,7 @@ Os 11% que faltam para dobrar são o custo da coordenação: o Blender abre do z
 | Ficha nova a cada empréstimo (*fencing token*) | Impede que um worker atrasado sobrescreva quadros de quem assumiu a tarefa | Uma coluna e uma verificação a mais em cada envio |
 | SQLite com transações travadas | Um coordenador só, sem servidor de banco para instalar, e nenhuma tarefa entregue duas vezes | O coordenador é ponto único de falha; para vários, eu usaria Postgres com `SELECT … FOR UPDATE SKIP LOCKED` |
 | Worker só com a biblioteca padrão do Python | Instala em qualquer máquina com Python, sem `pip` | Um pouco mais de código HTTP escrito à mão |
+| Um certificado por máquina, em vez de um token por máquina | O segredo nunca viaja pela rede, e a máquina também confere quem é o coordenador | Uma pasta para copiar em cada máquina, e a biblioteca `cryptography` no coordenador |
 | Workers pedem tarefa (*pull*), em vez do coordenador empurrar | Cada máquina puxa no seu ritmo, e as mais rápidas naturalmente fazem mais | Uma consulta a cada 2 s quando a fila está vazia |
 | O quadro só conta depois de conferido e salvo | Um PNG cortado pela rede ou um disco cheio viraria um buraco no vídeo final | Conferir as somas de cada PNG recebido |
 | O worker repete o envio enquanto o coordenador está fora | Reiniciar o coordenador não joga fora o quadro que acabou de ser renderizado | A máquina fica esperando em vez de pegar outra tarefa |
@@ -95,6 +96,25 @@ python -m worker --server http://IP-DO-COORDENADOR:8000 --name "PC da sala" --to
 
 Envie o `.blend` pelo painel. Os quadros prontos ficam em `dados/frames/`. Quando o trabalho termina, o botão **Baixar vídeo** junta tudo num MP4 a 24 quadros por segundo, com o [FFmpeg](https://ffmpeg.org). Para outra taxa, use `/api/jobs/1/video.mp4?fps=30`.
 
+### Um certificado por máquina
+
+O token viaja sem criptografia e é igual para todas. Fora da rede de casa, use HTTPS com os dois lados identificados:
+
+```bash
+# na máquina que coordena
+python -m coordinator.certificados iniciar --enderecos localhost,192.168.0.10
+python -m coordinator.certificados maquina "PC da sala"      # cria certs/maquinas/pc-da-sala
+python -m coordinator --certs certs --token um-segredo
+
+# no PC da sala, depois de copiar a pasta dele
+python -m worker --server https://192.168.0.10:8000 --certs pc-da-sala
+
+# para tirar uma máquina, com a farm rodando e sem mexer nas outras
+python -m coordinator.certificados cancelar "PC da sala"
+```
+
+Cada máquina só mexe nas próprias tarefas, e o certificado dela não abre o painel nem serve para fingir ser o coordenador. O painel continua com o token, e o navegador avisa que não conhece a autoridade até você instalar o `ca.crt`. Guarde o `ca.key`: quem tem esse arquivo cria máquinas novas.
+
 ### Com Docker
 
 ```bash
@@ -106,14 +126,15 @@ Em várias máquinas, rode o coordenador numa delas e, em cada uma das outras, `
 ## Limites
 
 - Os quadros passam pelo coordenador; para arquivos muito grandes, o ideal seria um armazenamento compartilhado.
-- Um token só para a farm toda, sem usuários separados, e a conexão é HTTP simples. Fora da rede de casa, ponha um proxy com HTTPS na frente.
+- Sem `--certs`, a conexão é HTTP simples e todas as máquinas usam o mesmo token. O painel tem um acesso só, sem usuários separados.
+- Os certificados valem um ano, e uma máquina com certificado pode baixar qualquer `.blend` da farm.
 - Cada tarefa renderiza quadro a quadro com o Blender reabrindo o arquivo, o que é mais lento que um único processo por tarefa.
 - O vídeo final sai sem som e precisa do FFmpeg instalado na máquina que coordena.
 
 ## Estrutura
 
 ```
-coordinator/   fila (scheduler.py), API (api.py) e vídeo final (video.py) e painel (static/)
+coordinator/   fila (scheduler.py), API (api.py), certificados (certificados.py, tls.py) e vídeo final (video.py) e painel (static/)
 worker/        agente, renderizadores (Blender e simulado) e gravador de PNG
 tests/         testes do agendador e de integração
 demo.py        demonstração com três workers simulados

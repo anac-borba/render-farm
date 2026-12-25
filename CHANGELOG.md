@@ -2,6 +2,10 @@
 
 Todas as versões do projeto, da mais nova para a mais antiga.
 
+## Próxima versão
+
+- **Segurança:** HTTPS com um certificado por máquina (`--certs`), no lugar do token igual para todas. Uma máquina só mexe nas próprias tarefas e pode ser cancelada com a farm rodando.
+
 ## 1.5.0 — 25/12/2026
 
 - **Segurança:** com `--token`, o painel agora pede o token. Antes, qualquer pessoa na rede via os trabalhos, os quadros e o vídeo. O navegador guarda uma sessão assinada de 30 dias, e não o token. Quem consulta `/api/state` por script precisa enviar `X-Farm-Token`.

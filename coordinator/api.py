@@ -31,8 +31,13 @@ def politica(html: str) -> str:
             "font-src https://fonts.gstatic.com; connect-src 'self'; img-src 'self' data:; "
             "form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
 
-def create_app(farm: Farm, data_dir: str | Path, token: str | None = None, reap_every: float = 1.0) -> FastAPI:
+def create_app(farm: Farm, data_dir: str | Path, token: str | None = None, reap_every: float = 1.0,
+               certs: str | Path | None = None) -> FastAPI:
     data = Path(data_dir)
+    cancelados = None
+    if certs:
+        from .certificados import Cancelados
+        cancelados = Cancelados(Path(certs))
     (data / "blends").mkdir(parents=True, exist_ok=True)
     (data / "frames").mkdir(parents=True, exist_ok=True)
     for sobra in [*(data / "blends").glob("*.part"), *(data / "frames").glob("*/*.tmp")]:
@@ -64,9 +69,18 @@ def create_app(farm: Farm, data_dir: str | Path, token: str | None = None, reap_
         return (secrets.compare_digest(marca.encode(errors="replace"), assinatura(ate.encode(errors="replace").decode()).encode())
                 and int(ate) > time.time())
 
-    def auth(x_farm_token: str | None) -> None:
-        if not confere(x_farm_token):
-            raise HTTPException(401, "token inválido")
+    def maquina(request: Request, x_farm_token: str | None = Header(None)) -> str | None:
+        """Quem está pedindo. Com certificados, vale o nome no certificado; sem eles, o token da farm."""
+        if cancelados is None:
+            if not confere(x_farm_token):
+                raise HTTPException(401, "token inválido")
+            return None
+        quem = getattr(request.state, "maquina", None)
+        if quem is None:
+            raise HTTPException(401, "esta farm só aceita máquinas com certificado")
+        if quem[1] in cancelados:
+            raise HTTPException(403, "o certificado desta máquina foi cancelado")
+        return quem[0]
 
     def painel(request: Request, x_farm_token: str | None = Header(None)) -> None:
         if not confere(x_farm_token) and not sessao(request):
@@ -197,8 +211,7 @@ def create_app(farm: Farm, data_dir: str | Path, token: str | None = None, reap_
         return {"requeued": guard(lambda: farm.retry_failed(job_id))}
 
     @app.get("/api/blends/{sha}")
-    def blend(sha: str, x_farm_token: str | None = Header(None)):
-        auth(x_farm_token)
+    def blend(sha: str, quem: str | None = Depends(maquina)):
         if len(sha) != 64 or any(c not in "0123456789abcdef" for c in sha):
             raise HTTPException(400, "identificador inválido")
         path = data / "blends" / f"{sha}.blend"
@@ -207,28 +220,24 @@ def create_app(farm: Farm, data_dir: str | Path, token: str | None = None, reap_
         return FileResponse(path, media_type="application/octet-stream")
 
     @app.post("/api/workers", status_code=201)
-    async def register(request: Request, x_farm_token: str | None = Header(None)):
-        auth(x_farm_token)
+    async def register(request: Request, quem: str | None = Depends(maquina)):
         b = await ler_json(request)
-        return {"id": farm.register_worker(str(b.get("name", "")), b.get("caps") or {})}
+        return {"id": farm.register_worker(quem or str(b.get("name", "")), b.get("caps") or {}, quem)}
 
     @app.post("/api/workers/{worker_id}/heartbeat")
-    async def heartbeat(worker_id: str, request: Request, x_farm_token: str | None = Header(None)):
-        auth(x_farm_token)
+    async def heartbeat(worker_id: str, request: Request, quem: str | None = Depends(maquina)):
         b = await ler_json(request)
-        valid = guard(lambda: farm.heartbeat(worker_id, b.get("task_id"), b.get("token")))
+        valid = guard(lambda: farm.heartbeat(worker_id, b.get("task_id"), b.get("token"), quem))
         return {"task_valid": valid}
 
     @app.post("/api/workers/{worker_id}/lease")
-    def lease(worker_id: str, x_farm_token: str | None = Header(None)):
-        auth(x_farm_token)
-        task = guard(lambda: farm.lease(worker_id))
+    def lease(worker_id: str, quem: str | None = Depends(maquina)):
+        task = guard(lambda: farm.lease(worker_id, quem))
         return task if task else Response(status_code=204)
 
     @app.put("/api/tasks/{task_id}/frames/{frame}")
-    async def upload(task_id: int, frame: int, request: Request, x_farm_token: str | None = Header(None),
+    async def upload(task_id: int, frame: int, request: Request, quem: str | None = Depends(maquina),
                      x_task_token: str = Header(...), x_render_seconds: float = Header(0)):
-        auth(x_farm_token)
         body = await receber(request, MAX_FRAME)
         if not await asyncio.to_thread(png.inteiro, body):
             raise HTTPException(400, "o quadro precisa ser um PNG inteiro")
@@ -239,22 +248,21 @@ def create_app(farm: Farm, data_dir: str | Path, token: str | None = None, reap_
         tmp = path.with_suffix(f".{secrets.token_hex(3)}.tmp")
         try:
             await asyncio.to_thread(tmp.write_bytes, body)
-            guard(lambda: farm.add_frame(task_id, x_task_token, frame, str(path), x_render_seconds, lambda: tmp.replace(path)))
+            guard(lambda: farm.add_frame(task_id, x_task_token, frame, str(path), x_render_seconds, lambda: tmp.replace(path), quem))
         finally:
             tmp.unlink(missing_ok=True)
         return {"ok": True}
 
     @app.post("/api/tasks/{task_id}/{action}")
-    async def finish(task_id: int, action: str, request: Request, x_farm_token: str | None = Header(None)):
-        auth(x_farm_token)
+    async def finish(task_id: int, action: str, request: Request, quem: str | None = Depends(maquina)):
         b = await ler_json(request)
         tok = b.get("token", "")
         if action == "complete":
-            guard(lambda: farm.complete(task_id, tok))
+            guard(lambda: farm.complete(task_id, tok, quem))
         elif action == "fail":
-            guard(lambda: farm.fail(task_id, tok, str(b.get("error", ""))))
+            guard(lambda: farm.fail(task_id, tok, str(b.get("error", "")), quem))
         elif action == "release":
-            guard(lambda: farm.release(task_id, tok))
+            guard(lambda: farm.release(task_id, tok, quem))
         else:
             raise HTTPException(404, "ação desconhecida")
         return {"ok": True}

@@ -5,6 +5,7 @@ import hashlib
 import http.client
 import json
 import shutil
+import ssl
 import tempfile
 import threading
 import time
@@ -26,11 +27,15 @@ def _sha256(path: Path) -> str:
 
 class Agent:
     def __init__(self, server: str, renderer, name: str, token: str | None = None,
-                 cache_dir: str | Path | None = None, poll: float = 2.0, heartbeat: float = 3.0, log=print):
+                 cache_dir: str | Path | None = None, poll: float = 2.0, heartbeat: float = 3.0, log=print,
+                 certs: str | Path | None = None):
         self.server = server.rstrip("/")
         self.renderer, self.name, self.token = renderer, name, token
         self.cache = Path(cache_dir or tempfile.mkdtemp(prefix="farm-"))
         self.cache.mkdir(parents=True, exist_ok=True)
+        self.tls = self._identidade(Path(certs)) if certs else None
+        if certs and not self.server.startswith("https://"):
+            raise ValueError("com --certs, o endereço do coordenador precisa começar com https://")
         self.poll, self.hb_every, self.log = poll, heartbeat, log
         self.stop = threading.Event()
         self.dead = threading.Event()
@@ -39,6 +44,13 @@ class Agent:
         self.lost = False
         self.conferidos = set()
 
+    @staticmethod
+    def _identidade(pasta: Path) -> ssl.SSLContext:
+        c = ssl.create_default_context(cafile=str(pasta / "ca.crt"))
+        c.minimum_version = ssl.TLSVersion.TLSv1_3
+        c.load_cert_chain(pasta / "maquina.crt", pasta / "maquina.key")
+        return c
+
     def _req(self, method: str, path: str, body=None, raw: bytes | None = None, headers=None, destino: Path | None = None):
         h = {"X-Farm-Token": self.token or "", **(headers or {})}
         data = raw
@@ -46,7 +58,7 @@ class Agent:
             data, h["Content-Type"] = json.dumps(body).encode(), "application/json"
         req = urllib.request.Request(self.server + path, data=data, method=method, headers=h)
         try:
-            with urllib.request.urlopen(req, timeout=60) as r:
+            with urllib.request.urlopen(req, timeout=60, context=self.tls) as r:
                 if destino:
                     with destino.open("wb") as f:
                         shutil.copyfileobj(r, f)
