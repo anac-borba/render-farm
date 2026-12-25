@@ -57,6 +57,8 @@ Os 11% que faltam para dobrar são o custo da coordenação: o Blender abre do z
 | SQLite com transações travadas | Um coordenador só, sem servidor de banco para instalar, e nenhuma tarefa entregue duas vezes | O coordenador é ponto único de falha; para vários, eu usaria Postgres com `SELECT … FOR UPDATE SKIP LOCKED` |
 | Worker só com a biblioteca padrão do Python | Instala em qualquer máquina com Python, sem `pip` | Um pouco mais de código HTTP escrito à mão |
 | Workers pedem tarefa (*pull*), em vez do coordenador empurrar | Cada máquina puxa no seu ritmo, e as mais rápidas naturalmente fazem mais | Uma consulta a cada 2 s quando a fila está vazia |
+| O quadro só conta depois de conferido e salvo | Um PNG cortado pela rede ou um disco cheio viraria um buraco no vídeo final | Conferir as somas de cada PNG recebido |
+| O worker repete o envio enquanto o coordenador está fora | Reiniciar o coordenador não joga fora o quadro que acabou de ser renderizado | A máquina fica esperando em vez de pegar outra tarefa |
 | Desligar com Ctrl+C devolve a tarefa sem contar como falha | Desligar uma máquina não deve punir a tarefa | — |
 
 ## Testes
@@ -66,7 +68,7 @@ pip install -r requirements.txt -r requirements-dev.txt
 pytest -q
 ```
 
-São 26 testes. Os do agendador usam um relógio falso para simular o tempo passando. O de integração sobe o coordenador de verdade, liga três workers, derruba um no meio e confere que os 60 quadros chegam, sem faltar nem repetir.
+São 50 testes. Os do agendador usam um relógio falso para simular o tempo passando. O de integração sobe o coordenador de verdade, liga três workers, derruba um no meio e confere que os 60 quadros chegam, sem faltar nem repetir.
 
 Um último teste usa o **Blender de verdade**: gera uma cena com um cubo girando, envia o `.blend` pela API e dois workers renderizam os 6 quadros com o Cycles. No CI, ele roda num job próprio que instala o Blender; em máquinas sem Blender, é pulado.
 
@@ -104,7 +106,7 @@ Em várias máquinas, rode o coordenador numa delas e, em cada uma das outras, `
 ## Limites
 
 - Os quadros passam pelo coordenador; para arquivos muito grandes, o ideal seria um armazenamento compartilhado.
-- O token protege os workers, mas o painel não tem login: use só em rede de confiança.
+- Um token só para a farm toda, sem usuários separados, e a conexão é HTTP simples. Fora da rede de casa, ponha um proxy com HTTPS na frente.
 - Cada tarefa renderiza quadro a quadro com o Blender reabrindo o arquivo, o que é mais lento que um único processo por tarefa.
 - O vídeo final sai sem som e precisa do FFmpeg instalado na máquina que coordena.
 

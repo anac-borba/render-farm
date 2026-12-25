@@ -186,12 +186,14 @@ class Farm:
             raise Conflict("esta tarefa não pertence mais a este worker")
         return task
 
-    def add_frame(self, task_id: int, token: str, frame: int, path: str, seconds: float) -> None:
+    def add_frame(self, task_id: int, token: str, frame: int, path: str, seconds: float, salvar=None) -> None:
         with self._tx() as db:
             task = self._owned(db, task_id, token)
             if not task["frame_start"] <= frame <= task["frame_end"]:
                 raise ValueError("quadro fora desta tarefa")
             seconds = seconds if 0 <= seconds <= 86400 else 0.0
+            if salvar:
+                salvar()
             antes = db.execute("SELECT seconds FROM frames WHERE job_id = ? AND frame = ?", (task["job_id"], frame)).fetchone()
             db.execute("INSERT OR REPLACE INTO frames (job_id, frame, path, worker_id, seconds, task_id, done_at) VALUES (?,?,?,?,?,?,?)",
                        (task["job_id"], frame, path, task["worker_id"], seconds, task_id, self.clock()))

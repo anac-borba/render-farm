@@ -2,26 +2,44 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
+import hmac
 import json
 import secrets
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, Header, HTTPException, Query, Request, Response
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
+from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 
-from . import video
+from . import png, video
 from .scheduler import Conflict, Farm, NotFound
 
 STATIC = Path(__file__).parent / "static"
 MAX_BLEND = 512 * 1024 * 1024
 MAX_FRAME = 64 * 1024 * 1024
+MAX_JSON = 64 * 1024
+SESSAO = 30 * 24 * 3600
+BLEND = (b"BLENDER", b"\x28\xb5\x2f\xfd", b"\x1f\x8b")
+
+def politica(html: str) -> str:
+    script = html.split("<script>", 1)[1].split("</script>", 1)[0]
+    marca = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
+    return (f"default-src 'none'; script-src 'sha256-{marca}'; style-src 'unsafe-inline' https://fonts.googleapis.com; "
+            "font-src https://fonts.gstatic.com; connect-src 'self'; img-src 'self' data:; "
+            "form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
 
 def create_app(farm: Farm, data_dir: str | Path, token: str | None = None, reap_every: float = 1.0) -> FastAPI:
     data = Path(data_dir)
     (data / "blends").mkdir(parents=True, exist_ok=True)
     (data / "frames").mkdir(parents=True, exist_ok=True)
+    for sobra in [*(data / "blends").glob("*.part"), *(data / "frames").glob("*/*.tmp")]:
+        sobra.unlink(missing_ok=True)
+    pagina = (STATIC / "index.html").read_text(encoding="utf-8")
+    cabecalhos = {"Content-Security-Policy": politica(pagina), "X-Content-Type-Options": "nosniff",
+                  "Referrer-Policy": "no-referrer", "Cache-Control": "no-cache"}
 
     @asynccontextmanager
     async def lifespan(app):
@@ -35,9 +53,65 @@ def create_app(farm: Farm, data_dir: str | Path, token: str | None = None, reap_
 
     app = FastAPI(title="Render farm", lifespan=lifespan)
 
+    def confere(enviado: str | None) -> bool:
+        return not token or secrets.compare_digest((enviado or "").encode(), token.encode())
+
+    def assinatura(ate: str) -> str:
+        return hmac.new((token or "").encode(), f"painel:{ate}".encode(), hashlib.sha256).hexdigest()
+
+    def sessao(request: Request) -> bool:
+        ate, _, marca = request.cookies.get("farm", "").partition(".")
+        return (secrets.compare_digest(marca.encode(errors="replace"), assinatura(ate.encode(errors="replace").decode()).encode())
+                and int(ate) > time.time())
+
     def auth(x_farm_token: str | None) -> None:
-        if token and not secrets.compare_digest(x_farm_token or "", token):
+        if not confere(x_farm_token):
             raise HTTPException(401, "token inválido")
+
+    def painel(request: Request, x_farm_token: str | None = Header(None)) -> None:
+        if not confere(x_farm_token) and not sessao(request):
+            raise HTTPException(401, "entre com o token da farm")
+
+    PAINEL = [Depends(painel)]
+
+    async def receber(request: Request, limite: int) -> bytes:
+        corpo = bytearray()
+        async for parte in request.stream():
+            corpo += parte
+            if len(corpo) > limite:
+                raise HTTPException(413, "arquivo grande demais")
+        return bytes(corpo)
+
+    async def ler_json(request: Request) -> dict:
+        try:
+            b = json.loads(await receber(request, MAX_JSON))
+        except ValueError:
+            b = None
+        if not isinstance(b, dict):
+            raise HTTPException(400, "envie um objeto JSON")
+        return b
+
+    async def receber_blend(request: Request) -> str | None:
+        tmp = data / "blends" / f"{secrets.token_hex(8)}.part"
+        soma, total, comeco = hashlib.sha256(), 0, b""
+        try:
+            with tmp.open("wb") as arquivo:
+                async for parte in request.stream():
+                    total += len(parte)
+                    if total > MAX_BLEND:
+                        raise HTTPException(413, "arquivo grande demais")
+                    if len(comeco) < 7:
+                        comeco += parte[:7 - len(comeco)]
+                    soma.update(parte)
+                    await asyncio.to_thread(arquivo.write, parte)
+            if not total:
+                return None
+            if not comeco.startswith(BLEND):
+                raise HTTPException(400, "isso não parece um arquivo .blend")
+            tmp.replace(data / "blends" / f"{soma.hexdigest()}.blend")
+            return soma.hexdigest()
+        finally:
+            tmp.unlink(missing_ok=True)
 
     def guard(fn):
         try:
@@ -51,13 +125,27 @@ def create_app(farm: Farm, data_dir: str | Path, token: str | None = None, reap_
 
     @app.get("/")
     def index():
-        return FileResponse(STATIC / "index.html")
+        return HTMLResponse(pagina, headers=cabecalhos)
 
-    @app.get("/api/state")
+    @app.get("/healthz")
+    def saude():
+        return {"ok": True}
+
+    @app.post("/api/login")
+    async def entrar(request: Request, response: Response):
+        if not confere(str((await ler_json(request)).get("token", ""))):
+            await asyncio.sleep(0.5)
+            raise HTTPException(401, "token inválido")
+        ate = str(int(time.time()) + SESSAO)
+        response.set_cookie("farm", f"{ate}.{assinatura(ate)}", max_age=SESSAO, httponly=True, samesite="strict",
+                            secure=request.url.scheme == "https")
+        return {"ok": True}
+
+    @app.get("/api/state", dependencies=PAINEL)
     def state():
         return farm.state()
 
-    @app.get("/api/stream")
+    @app.get("/api/stream", dependencies=PAINEL)
     async def stream(request: Request):
         async def gen():
             last = None
@@ -69,16 +157,16 @@ def create_app(farm: Farm, data_dir: str | Path, token: str | None = None, reap_
                 await asyncio.sleep(0.5)
         return StreamingResponse(gen(), media_type="text/event-stream", headers={"Cache-Control": "no-store"})
 
-    @app.get("/api/jobs/{job_id}")
+    @app.get("/api/jobs/{job_id}", dependencies=PAINEL)
     def job(job_id: int):
         return guard(lambda: farm.job_detail(job_id))
 
-    @app.get("/api/jobs/{job_id}/frames/{frame}.png")
+    @app.get("/api/jobs/{job_id}/frames/{frame}.png", dependencies=PAINEL)
     def frame(job_id: int, frame: int):
         path = guard(lambda: farm.frame_path(job_id, frame))
-        return FileResponse(path, media_type="image/png", headers={"Cache-Control": "max-age=3600"})
+        return FileResponse(path, media_type="image/png", headers={"Cache-Control": "private, max-age=3600"})
 
-    @app.get("/api/jobs/{job_id}/video.mp4")
+    @app.get("/api/jobs/{job_id}/video.mp4", dependencies=PAINEL)
     def video_final(job_id: int, fps: int = Query(24, ge=1, le=60)):
         j = guard(lambda: farm.job_detail(job_id))["job"]
         if j["status"] != "done":
@@ -92,31 +180,20 @@ def create_app(farm: Farm, data_dir: str | Path, token: str | None = None, reap_
             raise HTTPException(500, str(e))
         return FileResponse(destino, media_type="video/mp4", filename=f"trabalho-{job_id}.mp4")
 
-    @app.post("/api/jobs", status_code=201)
+    @app.post("/api/jobs", status_code=201, dependencies=PAINEL)
     async def create_job(request: Request, name: str = "", start: int = 1, end: int = 1, chunk: int = 5,
-                         priority: int = 0, simulate: bool = False, x_farm_token: str | None = Header(None)):
-        auth(x_farm_token)
-        body = await request.body()
-        sha = None
-        if body:
-            if len(body) > MAX_BLEND:
-                raise HTTPException(413, "arquivo grande demais")
-            if not body.startswith(b"BLENDER"):
-                raise HTTPException(400, "isso não parece um arquivo .blend")
-            sha = hashlib.sha256(body).hexdigest()
-            (data / "blends" / f"{sha}.blend").write_bytes(body)
-        job_id = guard(lambda: farm.create_job(name, start, end, chunk, priority, sha, simulate and not body))
+                         priority: int = 0, simulate: bool = False):
+        sha = await receber_blend(request)
+        job_id = guard(lambda: farm.create_job(name, start, end, chunk, priority, sha, simulate and not sha))
         return {"id": job_id}
 
-    @app.post("/api/jobs/{job_id}/cancel")
-    def cancel(job_id: int, x_farm_token: str | None = Header(None)):
-        auth(x_farm_token)
+    @app.post("/api/jobs/{job_id}/cancel", dependencies=PAINEL)
+    def cancel(job_id: int):
         guard(lambda: farm.cancel(job_id))
         return {"ok": True}
 
-    @app.post("/api/jobs/{job_id}/retry")
-    def retry(job_id: int, x_farm_token: str | None = Header(None)):
-        auth(x_farm_token)
+    @app.post("/api/jobs/{job_id}/retry", dependencies=PAINEL)
+    def retry(job_id: int):
         return {"requeued": guard(lambda: farm.retry_failed(job_id))}
 
     @app.get("/api/blends/{sha}")
@@ -132,13 +209,13 @@ def create_app(farm: Farm, data_dir: str | Path, token: str | None = None, reap_
     @app.post("/api/workers", status_code=201)
     async def register(request: Request, x_farm_token: str | None = Header(None)):
         auth(x_farm_token)
-        b = await request.json()
+        b = await ler_json(request)
         return {"id": farm.register_worker(str(b.get("name", "")), b.get("caps") or {})}
 
     @app.post("/api/workers/{worker_id}/heartbeat")
     async def heartbeat(worker_id: str, request: Request, x_farm_token: str | None = Header(None)):
         auth(x_farm_token)
-        b = await request.json()
+        b = await ler_json(request)
         valid = guard(lambda: farm.heartbeat(worker_id, b.get("task_id"), b.get("token")))
         return {"task_valid": valid}
 
@@ -152,27 +229,25 @@ def create_app(farm: Farm, data_dir: str | Path, token: str | None = None, reap_
     async def upload(task_id: int, frame: int, request: Request, x_farm_token: str | None = Header(None),
                      x_task_token: str = Header(...), x_render_seconds: float = Header(0)):
         auth(x_farm_token)
-        body = await request.body()
-        if not body.startswith(b"\x89PNG") or len(body) > MAX_FRAME:
-            raise HTTPException(400, "envie o quadro em PNG")
+        body = await receber(request, MAX_FRAME)
+        if not await asyncio.to_thread(png.inteiro, body):
+            raise HTTPException(400, "o quadro precisa ser um PNG inteiro")
         detail = guard(lambda: farm.job_detail_for_task(task_id))
         folder = data / "frames" / str(detail)
         folder.mkdir(exist_ok=True)
         path = folder / f"{frame:05d}.png"
         tmp = path.with_suffix(f".{secrets.token_hex(3)}.tmp")
-        tmp.write_bytes(body)
         try:
-            guard(lambda: farm.add_frame(task_id, x_task_token, frame, str(path), x_render_seconds))
-        except HTTPException:
+            await asyncio.to_thread(tmp.write_bytes, body)
+            guard(lambda: farm.add_frame(task_id, x_task_token, frame, str(path), x_render_seconds, lambda: tmp.replace(path)))
+        finally:
             tmp.unlink(missing_ok=True)
-            raise
-        tmp.replace(path)
         return {"ok": True}
 
     @app.post("/api/tasks/{task_id}/{action}")
     async def finish(task_id: int, action: str, request: Request, x_farm_token: str | None = Header(None)):
         auth(x_farm_token)
-        b = await request.json()
+        b = await ler_json(request)
         tok = b.get("token", "")
         if action == "complete":
             guard(lambda: farm.complete(task_id, tok))

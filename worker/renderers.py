@@ -62,7 +62,7 @@ class BlenderRenderer:
         if blend is None:
             raise RuntimeError("tarefa sem arquivo .blend")
         pattern = out_dir / "f_#####"
-        cmd = [self.blender, "-b", str(blend), "-o", str(pattern), "-F", "PNG", "-x", "1"]
+        cmd = [self.blender, "--disable-autoexec", "-b", str(blend), "-o", str(pattern), "-F", "PNG", "-x", "1"]
         if self.threads:
             cmd += ["-t", str(self.threads)]
         cmd += ["-f", str(frame)]

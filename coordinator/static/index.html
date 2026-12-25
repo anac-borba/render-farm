@@ -44,6 +44,9 @@ header{display:flex;flex-wrap:wrap;gap:16px;justify-content:space-between;align-
 </header>
 
 <style>
+dialog{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:20px;width:min(340px,calc(100vw - 32px))}
+dialog::backdrop{background:#0D0F12E6}
+#eMsg{font-size:12px;min-height:18px;color:var(--err)}
 main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;padding:20px 24px;max-width:1400px}
 @media(max-width:960px){main{grid-template-columns:minmax(0,1fr)}}
 .col{display:flex;flex-direction:column;gap:20px}
@@ -64,6 +67,14 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;padding:20p
 .bar i{display:block;height:100%}
 .tag{align-self:start;font-size:12px;padding:2px 8px;border-radius:999px;background:#1E232A;white-space:nowrap}
 </style>
+<dialog id="entrar" aria-labelledby="eTitulo">
+  <form id="eForm">
+    <h2 id="eTitulo">Entrar na farm</h2>
+    <label>Token da farm<input id="eToken" type="password" autocomplete="current-password" required></label>
+    <button class="pri" type="submit">Entrar</button>
+    <div id="eMsg" role="alert"></div>
+  </form>
+</dialog>
 <main>
   <div class="col">
     <section>
@@ -121,7 +132,6 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;padding:20p
         <label>Arquivo .blend<input id="fFile" type="file" accept=".blend"></label>
         <label class="chk"><input id="fSim" type="checkbox" checked> Simular (sem arquivo, para testar)</label>
         <label class="chk"><input id="fPri" type="checkbox"> Prioridade alta</label>
-        <label>Token da farm<input id="fToken" type="password" autocomplete="off"></label>
         <button class="pri" type="submit">Enviar para a fila</button>
         <div id="msg" role="status"></div>
       </form>
@@ -141,7 +151,7 @@ const dur = (s) => (s == null ? '–' : s < 60 ? Math.round(s) + ' s' : s < 3600
 const hhmm = (t) => new Date(t * 1000).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 const STATUS = { queued: ['na fila', 'var(--muted)'], running: ['renderizando', 'var(--acc)'], done: ['concluído', 'var(--ok)'], failed: ['com falhas', 'var(--err)'], canceled: ['cancelado', 'var(--muted)'] };
 let S = null, sel = null, detailKey = '';
-try { $('fToken').value = localStorage.getItem('farmToken') || ''; } catch {}
+try { localStorage.removeItem('farmToken'); } catch {}
 
 function render() {
   if (!S) return;
@@ -176,7 +186,10 @@ async function loadDetail() {
   $('detail').hidden = !j; if (!j) return;
   const key = j.id + ':' + j.frames_done + ':' + JSON.stringify(j.tasks) + j.status;
   if (key === detailKey) return; detailKey = key;
-  const d = await (await fetch('/api/jobs/' + j.id)).json();
+  const resposta = await fetch('/api/jobs/' + j.id).catch(() => null);
+  if (!resposta?.ok) { detailKey = ''; return; }
+  const d = await resposta.json();
+  if (j.id !== sel) return;
   $('dTitle').textContent = j.name;
   $('bVideo').hidden = j.status !== 'done'; $('bRetry').hidden = !j.frames_failed; $('bCancel').hidden = !(j.status === 'running' || j.status === 'queued');
   const st = {};
@@ -189,8 +202,8 @@ async function loadDetail() {
 }
 
 $('jobs').addEventListener('click', (e) => { const b = e.target.closest('.job'); if (b) { sel = Number(b.dataset.id); detailKey = ''; render(); } });
-const tok = () => { const t = $('fToken').value.trim(); try { localStorage.setItem('farmToken', t); } catch {} return t; };
-async function act(path) { const r = await fetch(path, { method: 'POST', headers: { 'X-Farm-Token': tok() } }); if (!r.ok) $('msg').textContent = r.status === 401 ? 'Token inválido.' : 'Não deu certo.'; }
+const recusa = (r, b) => { if (r.status === 401) pedirToken(); return r.status === 401 ? 'Entre com o token da farm.' : (b?.detail || 'Não deu certo.'); };
+async function act(path) { const r = await fetch(path, { method: 'POST' }).catch(() => null); if (!r?.ok) $('msg').textContent = r ? recusa(r) : 'Sem conexão com o coordenador.'; }
 $('bCancel').addEventListener('click', () => act(`/api/jobs/${sel}/cancel`));
 $('bRetry').addEventListener('click', () => act(`/api/jobs/${sel}/retry`));
 $('bVideo').addEventListener('click', async () => {
@@ -211,19 +224,36 @@ $('form').addEventListener('submit', async (e) => {
   if (!file && !sim) { $('msg').textContent = 'Escolha um .blend ou marque simular.'; return; }
   const q = new URLSearchParams({ name: $('fName').value, start: $('fStart').value, end: $('fEnd').value, chunk: $('fChunk').value, priority: $('fPri').checked ? 10 : 0, simulate: sim });
   $('msg').textContent = file ? 'Enviando o arquivo…' : 'Enviando…';
-  const r = await fetch('/api/jobs?' + q, { method: 'POST', headers: { 'X-Farm-Token': tok() }, body: file || null });
+  const r = await fetch('/api/jobs?' + q, { method: 'POST', body: file || null }).catch(() => null);
+  if (!r) { $('msg').textContent = 'Sem conexão com o coordenador.'; return; }
   const b = await r.json().catch(() => ({}));
   if (r.ok) { sel = b.id; detailKey = ''; $('msg').textContent = 'Na fila.'; $('fFile').value = ''; }
-  else $('msg').textContent = r.status === 401 ? 'Token inválido.' : (b.detail || 'Não deu certo.');
+  else $('msg').textContent = recusa(r, b);
 });
 
 function connect() {
   const es = new EventSource('/api/stream');
   es.onopen = () => { $('live').className = 'on'; $('live').lastElementChild.textContent = 'ao vivo'; };
   es.onmessage = (m) => { S = JSON.parse(m.data); render(); };
-  es.onerror = () => { $('live').className = ''; $('live').lastElementChild.textContent = 'reconectando…'; };
+  es.onerror = () => { es.close(); $('live').className = ''; $('live').lastElementChild.textContent = 'reconectando…'; setTimeout(iniciar, 2000); };
 }
-connect();
+
+const pedirToken = () => { $('live').lastElementChild.textContent = 'aguardando o token'; if (!$('entrar').open) $('entrar').showModal(); };
+$('entrar').addEventListener('cancel', (e) => e.preventDefault());
+$('eForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const r = await fetch('/api/login', { method: 'POST', body: JSON.stringify({ token: $('eToken').value.trim() }) }).catch(() => null);
+  if (!r?.ok) { $('eMsg').textContent = r?.status === 401 ? 'Token inválido.' : 'Não deu certo. Tente de novo.'; return; }
+  $('eToken').value = ''; $('eMsg').textContent = ''; $('entrar').close(); iniciar();
+});
+
+async function iniciar() {
+  const r = await fetch('/api/state').catch(() => null);
+  if (r?.ok) connect();
+  else if (r?.status === 401) pedirToken();
+  else setTimeout(iniciar, 2000);
+}
+iniciar();
 }
 </script>
 </body>

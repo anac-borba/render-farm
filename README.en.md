@@ -54,7 +54,7 @@ pip install -r requirements.txt -r requirements-dev.txt
 pytest -q
 ```
 
-26 tests. The scheduler tests use a fake clock to simulate time passing. The integration test starts the real coordinator, connects three workers, kills one midway and checks that all 60 frames arrive, none missing and none repeated.
+50 tests. The scheduler tests use a fake clock to simulate time passing. The integration test starts the real coordinator, connects three workers, kills one midway and checks that all 60 frames arrive, none missing and none repeated.
 
 One last test uses **real Blender**: it builds a scene with a spinning cube, uploads the `.blend` through the API, and two workers render the 6 frames with Cycles. In CI it runs in its own job that installs Blender; on machines without Blender it is skipped.
 
@@ -83,7 +83,7 @@ On several machines, run the coordinator on one and, on each of the others, `doc
 ## Known limits
 
 - Frames pass through the coordinator; for very large files, shared storage would be better.
-- The token protects workers, but the dashboard has no login: use it on a trusted network only.
+- One token for the whole farm, with no separate users, over plain HTTP. Outside your home network, put an HTTPS proxy in front.
 - Each task renders frame by frame with Blender reopening the file, which is slower than one process per task.
 - The final video has no sound and needs FFmpeg on the coordinating machine. The panel button makes it at 24 fps; for another rate, use `/api/jobs/1/video.mp4?fps=30`.
 
