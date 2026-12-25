@@ -54,7 +54,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;padding:20p
 .w .doing{font:400 12px var(--mono);color:var(--muted);margin-top:6px;min-height:18px}
 .w .nums{display:flex;gap:16px;margin-top:8px;font-size:12px;color:var(--muted)}
 .w .nums b{color:var(--ink);font:500 13px var(--mono)}
-.w.off{opacity:.55}
+.w.off{border-style:dashed}.w.off .nm,.w.off b{color:var(--muted)}
 .job{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;padding:12px 0;border-top:1px solid var(--line);cursor:pointer;background:none;border-left:0;border-right:0;border-bottom:0;border-radius:0;text-align:left;width:100%;min-height:0}
 .job:first-child{border-top:0}
 .job[aria-pressed=true] .jn{color:var(--acc)}
@@ -92,7 +92,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;padding:20p
         <div class="acts"><button id="bVideo" type="button" hidden>Baixar vídeo</button><button id="bRetry" type="button">Tentar falhas de novo</button><button id="bCancel" type="button">Cancelar</button></div></div>
       <div id="grid" aria-label="Estado de cada quadro"></div>
       <div class="legend"><span><i style="background:var(--ok)"></i>pronto</span><span><i style="background:var(--acc)"></i>renderizando</span><span><i style="background:var(--err)"></i>falhou</span><span><i style="background:#232830"></i>na fila</span></div>
-      <div id="thumbs"></div>
+      <div id="thumbs" tabindex="0" role="region" aria-label="Últimos quadros prontos"></div>
     </section>
   </div>
 
@@ -140,16 +140,14 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const dur = (s) => (s == null ? '–' : s < 60 ? Math.round(s) + ' s' : s < 3600 ? Math.round(s / 60) + ' min' : (s / 3600).toFixed(1).replace('.', ',') + ' h');
 const hhmm = (t) => new Date(t * 1000).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 const STATUS = { queued: ['na fila', 'var(--muted)'], running: ['renderizando', 'var(--acc)'], done: ['concluído', 'var(--ok)'], failed: ['com falhas', 'var(--err)'], canceled: ['cancelado', 'var(--muted)'] };
-let S = null, sel = null, detailKey = '', history = [];
+let S = null, sel = null, detailKey = '';
 try { $('fToken').value = localStorage.getItem('farmToken') || ''; } catch {}
 
 function render() {
   if (!S) return;
   const on = S.workers.filter((w) => w.online);
   $('sOn').textContent = on.length + '/' + S.workers.length;
-  history.push([S.now, S.workers.reduce((a, w) => a + w.frames_done, 0)]); history = history.filter((h) => S.now - h[0] <= 60);
-  const rate = history.length > 1 ? ((history.at(-1)[1] - history[0][1]) / Math.max(1, history.at(-1)[0] - history[0][0])) * 60 : 0;
-  $('sRate').textContent = rate.toFixed(0);
+  $('sRate').textContent = S.frames_per_minute.toFixed(0);
   $('sQueue').textContent = S.jobs.filter((j) => j.status === 'running' || j.status === 'queued').reduce((a, j) => a + j.frames_total - j.frames_done - j.frames_failed, 0);
 
   $('workers').innerHTML = S.workers.length ? S.workers.map((w) => {

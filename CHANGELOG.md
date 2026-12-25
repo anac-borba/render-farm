@@ -2,6 +2,12 @@
 
 Todas as versões do projeto, da mais nova para a mais antiga.
 
+## 1.4.0 — 25/12/2026
+
+- Correção: "quadros por minuto" agora é calculado no coordenador. Antes, contava só o que a aba tinha visto e mostrava 0 para quem acabava de abrir o painel.
+- Bancos de versões anteriores ganham a coluna nova sozinhos.
+- Acessibilidade: a máquina fora do ar continua legível, os quadros prontos podem ser percorridos pelo teclado e a demonstração passa pelo axe antes de publicar.
+
 ## 1.3.0 — 22/12/2026
 
 - Botão "Baixar vídeo": quando o trabalho termina, o coordenador junta os quadros num MP4 com o FFmpeg.
