@@ -12,7 +12,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
-from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 
 from . import png, video
 from .scheduler import Conflict, Farm, NotFound
@@ -21,6 +21,7 @@ STATIC = Path(__file__).parent / "static"
 MAX_BLEND = 512 * 1024 * 1024
 MAX_FRAME = 64 * 1024 * 1024
 MAX_JSON = 64 * 1024
+MAX_INTEIRO = 1_000_000_000
 SESSAO = 30 * 24 * 3600
 BLEND = (b"BLENDER", b"\x28\xb5\x2f\xfd", b"\x1f\x8b")
 
@@ -57,6 +58,14 @@ def create_app(farm: Farm, data_dir: str | Path, token: str | None = None, reap_
         task.cancel()
 
     app = FastAPI(title="Render farm", lifespan=lifespan)
+
+    @app.exception_handler(OverflowError)
+    async def numero_grande(request: Request, erro: OverflowError):
+        return JSONResponse({"detail": "número grande demais"}, 400)
+
+    @app.exception_handler(UnicodeEncodeError)
+    async def texto_quebrado(request: Request, erro: UnicodeEncodeError):
+        return JSONResponse({"detail": "texto inválido"}, 400)
 
     def confere(enviado: str | None) -> bool:
         return not token or secrets.compare_digest((enviado or "").encode(), token.encode())
@@ -104,6 +113,9 @@ def create_app(farm: Farm, data_dir: str | Path, token: str | None = None, reap_
         if not isinstance(b, dict):
             raise HTTPException(400, "envie um objeto JSON")
         return b
+
+    def texto(valor) -> str:
+        return valor if isinstance(valor, str) else ""
 
     async def receber_blend(request: Request) -> str | None:
         tmp = data / "blends" / f"{secrets.token_hex(8)}.part"
@@ -195,8 +207,9 @@ def create_app(farm: Farm, data_dir: str | Path, token: str | None = None, reap_
         return FileResponse(destino, media_type="video/mp4", filename=f"trabalho-{job_id}.mp4")
 
     @app.post("/api/jobs", status_code=201, dependencies=PAINEL)
-    async def create_job(request: Request, name: str = "", start: int = 1, end: int = 1, chunk: int = 5,
-                         priority: int = 0, simulate: bool = False):
+    async def create_job(request: Request, name: str = "", simulate: bool = False,
+                         start: int = Query(1, ge=-MAX_INTEIRO, le=MAX_INTEIRO), end: int = Query(1, ge=-MAX_INTEIRO, le=MAX_INTEIRO),
+                         chunk: int = Query(5, ge=1, le=MAX_INTEIRO), priority: int = Query(0, ge=-MAX_INTEIRO, le=MAX_INTEIRO)):
         sha = await receber_blend(request)
         job_id = guard(lambda: farm.create_job(name, start, end, chunk, priority, sha, simulate and not sha))
         return {"id": job_id}
@@ -222,12 +235,15 @@ def create_app(farm: Farm, data_dir: str | Path, token: str | None = None, reap_
     @app.post("/api/workers", status_code=201)
     async def register(request: Request, quem: str | None = Depends(maquina)):
         b = await ler_json(request)
-        return {"id": farm.register_worker(quem or str(b.get("name", "")), b.get("caps") or {}, quem)}
+        return {"id": farm.register_worker(quem or texto(b.get("name")), b["caps"] if isinstance(b.get("caps"), dict) else {}, quem)}
 
     @app.post("/api/workers/{worker_id}/heartbeat")
     async def heartbeat(worker_id: str, request: Request, quem: str | None = Depends(maquina)):
         b = await ler_json(request)
-        valid = guard(lambda: farm.heartbeat(worker_id, b.get("task_id"), b.get("token"), quem))
+        task_id = b.get("task_id")
+        if task_id is not None and type(task_id) is not int:
+            raise HTTPException(400, "o número da tarefa precisa ser inteiro")
+        valid = guard(lambda: farm.heartbeat(worker_id, task_id, texto(b.get("token")), quem))
         return {"task_valid": valid}
 
     @app.post("/api/workers/{worker_id}/lease")
@@ -256,11 +272,11 @@ def create_app(farm: Farm, data_dir: str | Path, token: str | None = None, reap_
     @app.post("/api/tasks/{task_id}/{action}")
     async def finish(task_id: int, action: str, request: Request, quem: str | None = Depends(maquina)):
         b = await ler_json(request)
-        tok = b.get("token", "")
+        tok = texto(b.get("token"))
         if action == "complete":
             guard(lambda: farm.complete(task_id, tok, quem))
         elif action == "fail":
-            guard(lambda: farm.fail(task_id, tok, str(b.get("error", "")), quem))
+            guard(lambda: farm.fail(task_id, tok, texto(b.get("error")), quem))
         elif action == "release":
             guard(lambda: farm.release(task_id, tok, quem))
         else:

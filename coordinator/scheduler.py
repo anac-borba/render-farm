@@ -193,7 +193,7 @@ class Farm:
         task = db.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
         if not task:
             raise NotFound
-        if task["status"] != "leased" or not token or not secrets.compare_digest(task["token"] or "", token) \
+        if task["status"] != "leased" or not token or not secrets.compare_digest((task["token"] or "").encode(), token.encode(errors="replace")) \
                 or not self._da_maquina(db, task["worker_id"], maquina):
             raise Conflict("esta tarefa não pertence mais a este worker")
         return task

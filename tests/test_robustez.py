@@ -221,3 +221,27 @@ def test_blender_nao_executa_scripts_do_arquivo(tmp_path, monkeypatch):
     monkeypatch.setattr("worker.renderers.subprocess.run", run)
     BlenderRenderer("blender").render(tmp_path / "a.blend", 1, tmp_path)
     assert chamado.index("--disable-autoexec") < chamado.index("-b")
+
+
+@pytest.mark.parametrize("campo", [None, 5, [1], {}, "é", 10**30])
+def test_campo_de_tipo_errado_tem_resposta_clara(farm, cli, campo):
+    t = tarefa(farm)
+    w = cli.post("/api/workers", json={"name": campo, "caps": campo}, headers=T)
+    assert w.status_code == 201
+    assert cli.get("/api/state", headers=T).status_code == 200
+    for acao in ("complete", "fail", "release"):
+        assert cli.post(f"/api/tasks/{t['task_id']}/{acao}", json={"token": campo}, headers=T).status_code == 409
+    assert cli.post(f"/api/workers/{w.json()['id']}/heartbeat", json={"task_id": campo, "token": campo}, headers=T).status_code in (200, 400)
+
+
+def test_numeros_enormes_nao_viram_erro_500(cli):
+    n = 10**30
+    for q in (f"start={n}&end={n}", f"priority={n}", f"chunk={n}"):
+        assert cli.post(f"/api/jobs?simulate=1&{q}", headers=T).status_code == 422
+    assert cli.get(f"/api/jobs/{n}", headers=T).status_code == 400
+
+
+def test_enviar_o_mesmo_quadro_duas_vezes_conta_uma(farm, cli):
+    t = tarefa(farm)
+    assert [enviar(cli, t, PNG).status_code for _ in range(2)] == [200, 200]
+    assert sum(w["frames_done"] for w in farm.state()["workers"]) == 1

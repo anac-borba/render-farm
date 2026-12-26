@@ -4,6 +4,7 @@ Todas as versões do projeto, da mais nova para a mais antiga.
 
 ## Próxima versão
 
+- **Correção:** campos de tipo errado, fichas com acento e números enormes davam erro 500. Agora a resposta diz o que está errado.
 - **Segurança:** HTTPS com um certificado por máquina (`--certs`), no lugar do token igual para todas. Uma máquina só mexe nas próprias tarefas e pode ser cancelada com a farm rodando.
 
 ## 1.5.0 — 25/12/2026
