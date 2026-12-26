@@ -140,6 +140,12 @@ tests/         testes do agendador e de integração
 demo.py        demonstração com três workers simulados
 ```
 
+## Análise dos dados
+
+As mudanças das tarefas entram no meu [armazém de dados](https://github.com/anac-borba/armazem-de-dados), que mostra qual máquina rende mais e quanto tempo se perde com falhas.
+
+Por enquanto ele usa um cenário simulado, que roda o código deste projeto.
+
 ## Licença
 
 MIT. Veja [LICENSE](LICENSE).
