@@ -70,7 +70,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;padding:20p
 <dialog id="entrar" aria-labelledby="eTitulo">
   <form id="eForm">
     <h2 id="eTitulo">Entrar na farm</h2>
-    <label>Token da farm<input id="eToken" type="password" autocomplete="current-password" required></label>
+    <label>Seu token<input id="eToken" type="password" autocomplete="current-password" required></label>
     <button class="pri" type="submit">Entrar</button>
     <div id="eMsg" role="alert"></div>
   </form>
@@ -112,6 +112,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;padding:20p
   label{display:grid;gap:4px;font-size:12px;color:var(--muted)}
   input[type=text],input[type=number],input[type=password]{min-height:40px;padding:0 10px;border-radius:8px;border:1px solid #2E343D;background:#0F1215;font-size:16px}
   .two{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+  #lPri[hidden]{display:none}
   .chk{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink)}
   #msg{font-size:12px;min-height:18px}
   #log{list-style:none;margin:0;padding:0;font-size:12.5px;display:flex;flex-direction:column;gap:8px;max-height:420px;overflow:auto}
@@ -131,7 +132,9 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;padding:20p
         </div>
         <label>Arquivo .blend<input id="fFile" type="file" accept=".blend"></label>
         <label class="chk"><input id="fSim" type="checkbox" checked> Simular (sem arquivo, para testar)</label>
-        <label class="chk"><input id="fPri" type="checkbox"> Prioridade alta</label>
+        <label>Pedaços por quadro<input id="fPed" type="number" value="1" min="1" max="32" aria-describedby="pDica"></label>
+        <p id="pDica" class="muted" style="margin:-4px 0 0;font-size:12px">Para um quadro pesado: várias máquinas fazem o mesmo quadro, uma faixa cada.</p>
+        <label class="chk" id="lPri"><input id="fPri" type="checkbox"> Prioridade alta</label>
         <button class="pri" type="submit">Enviar para a fila</button>
         <div id="msg" role="status"></div>
       </form>
@@ -155,15 +158,17 @@ try { localStorage.removeItem('farmToken'); } catch {}
 
 function render() {
   if (!S) return;
+  $('lPri').hidden = !(S.eu?.admin ?? true); if ($('lPri').hidden) $('fPri').checked = false;
+  $('fChunk').disabled = Number($('fPed').value) > 1;
   const on = S.workers.filter((w) => w.online);
   $('sOn').textContent = on.length + '/' + S.workers.length;
   $('sRate').textContent = S.frames_per_minute.toFixed(0);
   $('sQueue').textContent = S.jobs.filter((j) => j.status === 'running' || j.status === 'queued').reduce((a, j) => a + j.frames_total - j.frames_done - j.frames_failed, 0);
 
   $('workers').innerHTML = S.workers.length ? S.workers.map((w) => {
-    const color = !w.online ? 'var(--err)' : w.task ? 'var(--acc)' : 'var(--ok)';
+    const color = !w.online ? 'var(--err)' : w.ocupada ? 'var(--acc)' : 'var(--ok)';
     const job = w.task && S.jobs.find((j) => j.id === w.task.job_id);
-    const doing = !w.online ? 'sem sinal há ' + dur(S.now - w.last_seen) : w.task ? `${esc(job ? job.name : '')} · ${w.task.frame_start}–${w.task.frame_end}` : 'livre';
+    const doing = !w.online ? 'sem sinal há ' + dur(S.now - w.last_seen) : w.task ? `${esc(job ? job.name : '')} · ${w.task.frame_start}–${w.task.frame_end}` : w.ocupada ? 'com o trabalho de outra pessoa' : 'livre';
     return `<div class="card w${w.online ? '' : ' off'}"><div class="top"><span class="nm">${esc(w.name)}</span><span class="dot" style="background:${color}" title="${w.online ? 'online' : 'offline'}"></span></div>
       <div class="doing">${doing}</div><div class="nums"><span><b>${w.frames_done}</b> quadros</span><span><b>${w.avg_seconds ? w.avg_seconds.toFixed(1).replace('.', ',') : '–'}</b> s/quadro</span></div></div>`;
   }).join('') : '<p class="muted">Nenhuma máquina ainda. Rode <span class="mono">python -m worker --server …</span> em cada computador.</p>';
@@ -173,7 +178,7 @@ function render() {
     const [label, color] = STATUS[j.status] || [j.status, 'var(--muted)'];
     const pd = (j.frames_done / j.frames_total) * 100, pf = (j.frames_failed / j.frames_total) * 100;
     const extra = j.status === 'running' ? ` · faltam ~${dur(j.eta_seconds)}` : j.finished_at && j.started_at ? ` · levou ${dur(j.finished_at - j.started_at)}` : '';
-    return `<button class="job" type="button" data-id="${j.id}" aria-pressed="${j.id === sel}"><span><span class="jn">${esc(j.name)}</span><br><span class="jm">${j.frames_done}/${j.frames_total} quadros${extra}${j.simulate ? ' · simulado' : ''}</span></span>
+    return `<button class="job" type="button" data-id="${j.id}" aria-pressed="${j.id === sel}"><span><span class="jn">${esc(j.name)}</span><br><span class="jm">${j.frames_done}/${j.frames_total} quadros${extra}${j.pedacos > 1 ? ` · ${j.pedacos} pedaços por quadro` : ''}${j.simulate ? ' · simulado' : ''}</span></span>
       <span class="tag" style="color:${color}">${label}</span><span class="bar"><i style="width:${pd}%;background:var(--ok)"></i><i style="width:${pf}%;background:var(--err)"></i></span></button>`;
   }).join('') : '<p class="muted">Nenhum trabalho. Envie um pelo formulário.</p>';
 
@@ -193,7 +198,7 @@ async function loadDetail() {
   $('dTitle').textContent = j.name;
   $('bVideo').hidden = j.status !== 'done'; $('bRetry').hidden = !j.frames_failed; $('bCancel').hidden = !(j.status === 'running' || j.status === 'queued');
   const st = {};
-  d.tasks.forEach((t) => { for (let f = t.frame_start; f <= t.frame_end; f++) st[f] = t.status === 'failed' ? 'f' : t.status === 'leased' ? 'r' : ''; });
+  d.tasks.forEach((t) => { for (let f = t.frame_start; f <= t.frame_end; f++) st[f] = t.status === 'failed' || st[f] === 'f' ? 'f' : t.status === 'leased' || st[f] === 'r' ? 'r' : ''; });
   Object.keys(d.frames).forEach((f) => { st[f] = 'd'; });
   const all = []; for (let f = j.frame_start; f <= j.frame_end; f++) all.push(`<span class="${st[f] || ''}" title="Quadro ${f}${d.frames[f] ? ' · ' + esc(d.frames[f].worker) : ''}"></span>`);
   $('grid').innerHTML = all.join('');
@@ -202,7 +207,7 @@ async function loadDetail() {
 }
 
 $('jobs').addEventListener('click', (e) => { const b = e.target.closest('.job'); if (b) { sel = Number(b.dataset.id); detailKey = ''; render(); } });
-const recusa = (r, b) => { if (r.status === 401) pedirToken(); return r.status === 401 ? 'Entre com o token da farm.' : (b?.detail || 'Não deu certo.'); };
+const recusa = (r, b) => { if (r.status === 401) pedirToken(); return r.status === 401 ? 'Entre com o seu token.' : (b?.detail || 'Não deu certo.'); };
 async function act(path) { const r = await fetch(path, { method: 'POST' }).catch(() => null); if (!r?.ok) $('msg').textContent = r ? recusa(r) : 'Sem conexão com o coordenador.'; }
 $('bCancel').addEventListener('click', () => act(`/api/jobs/${sel}/cancel`));
 $('bRetry').addEventListener('click', () => act(`/api/jobs/${sel}/retry`));
@@ -222,7 +227,7 @@ $('form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const file = $('fFile').files[0], sim = $('fSim').checked && !file;
   if (!file && !sim) { $('msg').textContent = 'Escolha um .blend ou marque simular.'; return; }
-  const q = new URLSearchParams({ name: $('fName').value, start: $('fStart').value, end: $('fEnd').value, chunk: $('fChunk').value, priority: $('fPri').checked ? 10 : 0, simulate: sim });
+  const q = new URLSearchParams({ name: $('fName').value, start: $('fStart').value, end: $('fEnd').value, chunk: $('fChunk').value, priority: $('fPri').checked ? 10 : 0, simulate: sim, pieces: $('fPed').value });
   $('msg').textContent = file ? 'Enviando o arquivo…' : 'Enviando…';
   const r = await fetch('/api/jobs?' + q, { method: 'POST', body: file || null }).catch(() => null);
   if (!r) { $('msg').textContent = 'Sem conexão com o coordenador.'; return; }

@@ -6,6 +6,7 @@ import base64
 import hashlib
 import hmac
 import json
+import re
 import secrets
 import time
 from contextlib import asynccontextmanager
@@ -15,7 +16,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Res
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 
 from . import png, video
-from .scheduler import Conflict, Farm, NotFound
+from .scheduler import MAX_PEDACOS, Conflict, Farm, NotFound
 
 STATIC = Path(__file__).parent / "static"
 MAX_BLEND = 512 * 1024 * 1024
@@ -70,13 +71,23 @@ def create_app(farm: Farm, data_dir: str | Path, token: str | None = None, reap_
     def confere(enviado: str | None) -> bool:
         return not token or secrets.compare_digest((enviado or "").encode(), token.encode())
 
-    def assinatura(ate: str) -> str:
-        return hmac.new((token or "").encode(), f"painel:{ate}".encode(), hashlib.sha256).hexdigest()
+    CHEFE = {"id": None, "nome": None, "admin": 1, "marca": ""}
 
-    def sessao(request: Request) -> bool:
-        ate, _, marca = request.cookies.get("farm", "").partition(".")
-        return (secrets.compare_digest(marca.encode(errors="replace"), assinatura(ate.encode(errors="replace").decode()).encode())
-                and int(ate) > time.time())
+    def quem_entrou(enviado: str | None) -> dict | None:
+        """Quem administra usa o token da farm. As outras pessoas têm um token cada uma."""
+        return CHEFE if confere(enviado) else farm.pessoa(token=enviado) if enviado else None
+
+    def assinatura(ate: str, p: dict) -> str:
+        return hmac.new((token or "").encode(), f"painel:{ate}:{p['id']}:{p['marca']}".encode(), hashlib.sha256).hexdigest()
+
+    def sessao(request: Request) -> dict | None:
+        partes = request.cookies.get("farm", "").split(".")
+        if len(partes) != 3 or not all(re.fullmatch(r"[0-9]{1,12}", x) for x in partes[:2]):
+            return None
+        ate, quem, marca = partes
+        p = CHEFE if quem == "0" else farm.pessoa(id=int(quem))
+        valida = p and secrets.compare_digest(marca.encode(errors="replace"), assinatura(ate, p).encode()) and int(ate) > time.time()
+        return p if valida else None
 
     def maquina(request: Request, x_farm_token: str | None = Header(None)) -> str | None:
         """Quem está pedindo. Com certificados, vale o nome no certificado; sem eles, o token da farm."""
@@ -91,11 +102,20 @@ def create_app(farm: Farm, data_dir: str | Path, token: str | None = None, reap_
             raise HTTPException(403, "o certificado desta máquina foi cancelado")
         return quem[0]
 
-    def painel(request: Request, x_farm_token: str | None = Header(None)) -> None:
-        if not confere(x_farm_token) and not sessao(request):
-            raise HTTPException(401, "entre com o token da farm")
+    def painel(request: Request, x_farm_token: str | None = Header(None)) -> dict:
+        p = quem_entrou(x_farm_token) or sessao(request)
+        if not p:
+            raise HTTPException(401, "entre com o seu token")
+        return p
 
-    PAINEL = [Depends(painel)]
+    def dona(p: dict) -> int | None:
+        return None if p["admin"] else p["id"]
+
+    def do_trabalho(job_id: int, p: dict = Depends(painel)) -> dict:
+        guard(lambda: farm.conferir_dona(job_id, dona(p)))
+        return p
+
+    PAINEL = [Depends(do_trabalho)]
 
     async def receber(request: Request, limite: int) -> bytes:
         corpo = bytearray()
@@ -159,24 +179,34 @@ def create_app(farm: Farm, data_dir: str | Path, token: str | None = None, reap_
 
     @app.post("/api/login")
     async def entrar(request: Request, response: Response):
-        if not confere(str((await ler_json(request)).get("token", ""))):
+        p = quem_entrou(str((await ler_json(request)).get("token", "")))
+        if not p:
             await asyncio.sleep(0.5)
             raise HTTPException(401, "token inválido")
         ate = str(int(time.time()) + SESSAO)
-        response.set_cookie("farm", f"{ate}.{assinatura(ate)}", max_age=SESSAO, httponly=True, samesite="strict",
+        response.set_cookie("farm", f"{ate}.{p['id'] or 0}.{assinatura(ate, p)}", max_age=SESSAO, httponly=True, samesite="strict",
                             secure=request.url.scheme == "https")
         return {"ok": True}
 
-    @app.get("/api/state", dependencies=PAINEL)
-    def state():
-        return farm.state()
+    def estado(p: dict) -> dict:
+        return {**farm.state(dona(p)), "eu": {"nome": p["nome"], "admin": bool(p["admin"])}}
 
-    @app.get("/api/stream", dependencies=PAINEL)
-    async def stream(request: Request):
+    @app.get("/api/state")
+    def state(p: dict = Depends(painel)):
+        return estado(p)
+
+    @app.get("/api/stream")
+    async def stream(request: Request, p: dict = Depends(painel)):
+        def agora():
+            return estado(p) if p["id"] is None or farm.pessoa(id=p["id"]) == p else None
+
         async def gen():
             last = None
             while not await request.is_disconnected():
-                s = json.dumps(await asyncio.to_thread(farm.state))
+                e = await asyncio.to_thread(agora)
+                if e is None:
+                    return
+                s = json.dumps(e)
                 if s != last:
                     yield f"data: {s}\n\n"
                     last = s
@@ -206,12 +236,15 @@ def create_app(farm: Farm, data_dir: str | Path, token: str | None = None, reap_
             raise HTTPException(500, str(e))
         return FileResponse(destino, media_type="video/mp4", filename=f"trabalho-{job_id}.mp4")
 
-    @app.post("/api/jobs", status_code=201, dependencies=PAINEL)
-    async def create_job(request: Request, name: str = "", simulate: bool = False,
+    @app.post("/api/jobs", status_code=201)
+    async def create_job(request: Request, p: dict = Depends(painel), name: str = "", simulate: bool = False,
                          start: int = Query(1, ge=-MAX_INTEIRO, le=MAX_INTEIRO), end: int = Query(1, ge=-MAX_INTEIRO, le=MAX_INTEIRO),
-                         chunk: int = Query(5, ge=1, le=MAX_INTEIRO), priority: int = Query(0, ge=-MAX_INTEIRO, le=MAX_INTEIRO)):
+                         chunk: int = Query(5, ge=1, le=MAX_INTEIRO), priority: int = Query(0, ge=-MAX_INTEIRO, le=MAX_INTEIRO),
+                         pieces: int = Query(1, ge=1, le=MAX_PEDACOS)):
+        if priority > 0 and not p["admin"]:
+            raise HTTPException(403, "só quem administra a farm passa um trabalho na frente")
         sha = await receber_blend(request)
-        job_id = guard(lambda: farm.create_job(name, start, end, chunk, priority, sha, simulate and not sha))
+        job_id = guard(lambda: farm.create_job(name, start, end, chunk, priority, sha, simulate and not sha, p["id"], pieces))
         return {"id": job_id}
 
     @app.post("/api/jobs/{job_id}/cancel", dependencies=PAINEL)
@@ -224,9 +257,10 @@ def create_app(farm: Farm, data_dir: str | Path, token: str | None = None, reap_
         return {"requeued": guard(lambda: farm.retry_failed(job_id))}
 
     @app.get("/api/blends/{sha}")
-    def blend(sha: str, quem: str | None = Depends(maquina)):
+    def blend(sha: str, quem: str | None = Depends(maquina), x_task_id: int = Header(...), x_task_token: str = Header(...)):
         if len(sha) != 64 or any(c not in "0123456789abcdef" for c in sha):
             raise HTTPException(400, "identificador inválido")
+        guard(lambda: farm.conferir_blend(sha, x_task_id, x_task_token, quem))
         path = data / "blends" / f"{sha}.blend"
         if not path.exists():
             raise HTTPException(404, "não encontrado")
@@ -258,13 +292,23 @@ def create_app(farm: Farm, data_dir: str | Path, token: str | None = None, reap_
         if not await asyncio.to_thread(png.inteiro, body):
             raise HTTPException(400, "o quadro precisa ser um PNG inteiro")
         detail = guard(lambda: farm.job_detail_for_task(task_id))
-        folder = data / "frames" / str(detail)
+        folder = data / "frames" / str(detail["job_id"])
         folder.mkdir(exist_ok=True)
-        path = folder / f"{frame:05d}.png"
+        inteiro, dividido = folder / f"{frame:05d}.png", detail["pedacos"] > 1
+        path = folder / f"{frame:05d}.p{detail['pedaco']}.png" if dividido else inteiro
         tmp = path.with_suffix(f".{secrets.token_hex(3)}.tmp")
         try:
             await asyncio.to_thread(tmp.write_bytes, body)
-            guard(lambda: farm.add_frame(task_id, x_task_token, frame, str(path), x_render_seconds, lambda: tmp.replace(path), quem))
+            if not dividido:
+                guard(lambda: farm.add_frame(task_id, x_task_token, frame, str(path), x_render_seconds, lambda: tmp.replace(path), quem))
+                return {"ok": True}
+            pedacos = guard(lambda: farm.add_pedaco(task_id, x_task_token, frame, str(path), x_render_seconds, lambda: tmp.replace(path), quem))
+            if pedacos:
+                montado = await asyncio.to_thread(lambda: guard(lambda: png.empilhar([Path(p).read_bytes() for p in pedacos])))
+                await asyncio.to_thread(tmp.write_bytes, montado)
+                guard(lambda: farm.quadro_montado(task_id, x_task_token, frame, str(inteiro), lambda: tmp.replace(inteiro), quem))
+                for p in pedacos:
+                    Path(p).unlink(missing_ok=True)
         finally:
             tmp.unlink(missing_ok=True)
         return {"ok": True}

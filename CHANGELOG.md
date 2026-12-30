@@ -4,6 +4,10 @@ Todas as versões do projeto, da mais nova para a mais antiga.
 
 ## Próxima versão
 
+- Um acesso para cada pessoa (`python -m coordinator.pessoas`), que vê e mexe só nos próprios trabalhos.
+- **Segurança:** uma máquina só baixa o `.blend` da tarefa que está com ela. Antes, baixava qualquer um. Atualize o coordenador e os workers juntos.
+- Um quadro pesado pode ser dividido em até 32 faixas, feitas por máquinas diferentes.
+- A sessão do painel mudou de formato, então é preciso entrar de novo uma vez.
 - **Correção:** campos de tipo errado, fichas com acento e números enormes davam erro 500. Agora a resposta diz o que está errado.
 - **Segurança:** HTTPS com um certificado por máquina (`--certs`), no lugar do token igual para todas. Uma máquina só mexe nas próprias tarefas e pode ser cancelada com a farm rodando.
 

@@ -67,6 +67,14 @@ def verificar(pg, expect):
     expect(pg.locator("#workers")).to_contain_text("MacBook Air M4", timeout=30000)
     expect(pg.locator("#thumbs img").first).to_be_visible(timeout=60000)
     expect(pg.locator("#log")).to_contain_text("voltaram para a fila", timeout=60000)
+    pg.get_by_role("button", name="Religar todas").click()
+    for campo, valor in (("Nome", "Quadro pesado"), ("Até", "2"), ("Pedaços por quadro", "3")):
+        pg.get_by_label(campo, exact=True).fill(valor)
+    pg.get_by_label("Prioridade alta").check()
+    pg.get_by_role("button", name="Enviar para a fila").click()
+    pesado = pg.locator(".job", has_text="Quadro pesado")
+    expect(pesado).to_contain_text("3 pedaços por quadro")
+    expect(pesado).to_contain_text("concluído", timeout=60000)
 
 if __name__ == "__main__":
     rodar(verificar)

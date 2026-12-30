@@ -137,7 +137,8 @@ class Agent:
             return path
         if not path.exists() or _sha256(path) != sha:
             tmp = path.with_suffix(".part")
-            self._insistir("GET", f"/api/blends/{sha}", destino=tmp)
+            self._insistir("GET", f"/api/blends/{sha}", destino=tmp,
+                           headers={"X-Task-Id": str(task["task_id"]), "X-Task-Token": task["token"]})
             if _sha256(tmp) != sha:
                 tmp.unlink()
                 raise RuntimeError("o arquivo .blend chegou corrompido")
@@ -161,7 +162,7 @@ class Agent:
                     self._req("POST", f"/api/tasks/{tid}/release", {"token": tok})
                     return
                 t0 = time.monotonic()
-                png = self.renderer.render(blend, f, out)
+                png = self.renderer.render(blend, f, out, (task.get("pedaco", 0), task.get("pedacos", 1)))
                 self._insistir("PUT", f"/api/tasks/{tid}/frames/{f}", raw=png.read_bytes(),
                                headers={"X-Task-Token": tok, "X-Render-Seconds": f"{time.monotonic() - t0:.3f}",
                                         "Content-Type": "image/png"})

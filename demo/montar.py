@@ -7,7 +7,7 @@ SAIDA = RAIZ / "_site"
 shutil.rmtree(SAIDA, ignore_errors=True)
 (SAIDA / "py" / "coordinator").mkdir(parents=True)
 (SAIDA / "py" / "worker").mkdir(parents=True)
-for a in ["coordinator/scheduler.py", "worker/png.py", "worker/renderers.py"]:
+for a in ["coordinator/scheduler.py", "coordinator/png.py", "worker/png.py", "worker/renderers.py"]:
     shutil.copy(RAIZ / a, SAIDA / "py" / a)
 for a in ["shim.js", "monitor.js"]:
     shutil.copy(RAIZ / "demo" / a, SAIDA / a)

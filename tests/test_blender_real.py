@@ -68,3 +68,24 @@ def test_renderiza_uma_cena_de_verdade(tmp_path):
     assert len(set(quadros)) > 1, "o cubo gira, então os quadros deviam ser diferentes"
     feitos_por = {t["worker"] for t in farm.job_detail(trabalho["id"])["tasks"] if t.get("worker")}
     assert len(feitos_por) >= 1
+
+
+def test_quadro_em_faixas_sai_igual_ao_inteiro(tmp_path):
+    from coordinator import png
+    from tests.test_pedacos import ler
+    blend = tmp_path / "cena.blend"
+    script = Path(__file__).parent / "blender" / "cena.py"
+    subprocess.run([BLENDER, "-b", "--factory-startup", "--python", str(script), "--", str(blend), "2", "16"],
+                   check=True, capture_output=True, timeout=300)
+    r = BlenderRenderer(BLENDER, timeout=300)
+
+    def fazer(k, n):
+        pasta = tmp_path / f"{n}-{k}"
+        pasta.mkdir()
+        return r.render(blend, 1, pasta, (k, n)).read_bytes()
+    formato, inteiro = ler(fazer(0, 1))
+    montado_formato, montado = ler(png.empilhar([fazer(k, 5) for k in range(5)]))
+    assert montado_formato == formato, "as faixas não cobrem a imagem toda"
+    diferenca = [abs(a - b) for x, y in zip(inteiro, montado) for a, b in zip(x, y)]
+    print("maior diferença", max(diferenca), "média", sum(diferenca) / len(diferenca))
+    assert sum(diferenca) / len(diferenca) < 1

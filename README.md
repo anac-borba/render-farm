@@ -34,8 +34,9 @@ flowchart LR
 2. Cada worker pede uma tarefa e recebe um **empréstimo** com prazo (30 s por padrão) e uma **ficha** única.
 3. Enquanto renderiza, o worker manda batimentos que renovam o prazo.
 4. Se os batimentos param, o empréstimo vence e a tarefa volta para a fila, de preferência para outra máquina.
-5. Quadros e conclusão só são aceitos com a ficha atual. Um worker que volta atrasado é recusado e não sobrescreve o trabalho de quem assumiu.
-6. Uma tarefa que falha 3 vezes é marcada como falha, sem travar o resto do trabalho, e pode ser reenviada pelo painel.
+5. Um quadro pesado pode ser dividido em faixas: cada máquina faz uma, e o coordenador junta.
+6. Quadros e conclusão só são aceitos com a ficha atual. Um worker que volta atrasado é recusado e não sobrescreve o trabalho de quem assumiu.
+7. Uma tarefa que falha 3 vezes é marcada como falha, sem travar o resto do trabalho, e pode ser reenviada pelo painel.
 
 ## Quanto acelera
 
@@ -60,6 +61,8 @@ Os 11% que faltam para dobrar são o custo da coordenação: o Blender abre do z
 | Workers pedem tarefa (*pull*), em vez do coordenador empurrar | Cada máquina puxa no seu ritmo, e as mais rápidas naturalmente fazem mais | Uma consulta a cada 2 s quando a fila está vazia |
 | O quadro só conta depois de conferido e salvo | Um PNG cortado pela rede ou um disco cheio viraria um buraco no vídeo final | Conferir as somas de cada PNG recebido |
 | O worker repete o envio enquanto o coordenador está fora | Reiniciar o coordenador não joga fora o quadro que acabou de ser renderizado | A máquina fica esperando em vez de pegar outra tarefa |
+| Dividir o quadro em faixas horizontais, e não em quadrados | O PNG guarda a imagem linha por linha, então dá para juntar sem decodificar tudo e sem biblioteca de imagem: só a primeira linha de cada faixa é refeita | Uma faixa pode ser bem mais pesada que outra |
+| Trabalho de outra pessoa responde "não encontrado", e não "proibido" | A resposta não conta que ele existe | Quem errou o número não sabe por quê |
 | Desligar com Ctrl+C devolve a tarefa sem contar como falha | Desligar uma máquina não deve punir a tarefa | — |
 
 ## Testes
@@ -69,9 +72,11 @@ pip install -r requirements.txt -r requirements-dev.txt
 pytest -q
 ```
 
-São 50 testes. Os do agendador usam um relógio falso para simular o tempo passando. O de integração sobe o coordenador de verdade, liga três workers, derruba um no meio e confere que os 60 quadros chegam, sem faltar nem repetir.
+São 91 testes. Os do agendador usam um relógio falso para simular o tempo passando. O de integração sobe o coordenador de verdade, liga três workers, derruba um no meio e confere que os 60 quadros chegam, sem faltar nem repetir.
 
-Um último teste usa o **Blender de verdade**: gera uma cena com um cubo girando, envia o `.blend` pela API e dois workers renderizam os 6 quadros com o Cycles. No CI, ele roda num job próprio que instala o Blender; em máquinas sem Blender, é pulado.
+Uma vez por semana, um [fluxo de ataque](.github/workflows/ataque.yml) liga uma cópia com dados inventados e a ataca com pedidos aleatórios (Schemathesis) e com o OWASP ZAP.
+
+Dois testes usam o **Blender de verdade**. Num, uma cena com um cubo girando vai pela API e dois workers renderizam os 6 quadros com o Cycles. No outro, um quadro feito em cinco faixas é comparado, ponto por ponto, com o mesmo quadro feito inteiro. No CI, ele roda num job próprio que instala o Blender; em máquinas sem Blender, é pulado.
 
 ## Rodar
 
@@ -95,6 +100,23 @@ python -m worker --server http://IP-DO-COORDENADOR:8000 --name "PC da sala" --to
 ```
 
 Envie o `.blend` pelo painel. Os quadros prontos ficam em `dados/frames/`. Quando o trabalho termina, o botão **Baixar vídeo** junta tudo num MP4 a 24 quadros por segundo, com o [FFmpeg](https://ffmpeg.org). Para outra taxa, use `/api/jobs/1/video.mp4?fps=30`.
+
+### Um acesso para cada pessoa
+
+O token da farm administra tudo. Para dividir a farm com alguém, crie um acesso separado:
+
+```bash
+python -m coordinator.pessoas --data dados criar "Ana"    # mostra o token dela uma vez
+python -m coordinator.pessoas --data dados tirar "Ana"    # vale na hora, com a farm rodando
+```
+
+Cada pessoa vê, baixa e cancela só os próprios trabalhos. Se uma máquina estiver ocupada com o trabalho de outra, o painel diz só isso. Quem não administra também não passa um trabalho na frente. O banco guarda a soma do token, e não o token.
+
+### Um quadro pesado em várias máquinas
+
+Em **Pedaços por quadro**, escolha em quantas faixas dividir cada quadro, até 32. Serve para uma imagem só, que antes ocupava uma máquina enquanto as outras esperavam.
+
+Efeitos que olham a imagem inteira, como brilho no compositor e redução de ruído, podem deixar emendas entre as faixas. Nesses casos, desligue o efeito ou aplique depois.
 
 ### Um certificado por máquina
 
@@ -126,15 +148,15 @@ Em várias máquinas, rode o coordenador numa delas e, em cada uma das outras, `
 ## Limites
 
 - Os quadros passam pelo coordenador; para arquivos muito grandes, o ideal seria um armazenamento compartilhado.
-- Sem `--certs`, a conexão é HTTP simples e todas as máquinas usam o mesmo token. O painel tem um acesso só, sem usuários separados.
-- Os certificados valem um ano, e uma máquina com certificado pode baixar qualquer `.blend` da farm.
+- Sem `--certs`, a conexão é HTTP simples e todas as máquinas usam o mesmo token. Quem tem esse token administra a farm.
+- Os certificados valem um ano. Uma máquina só baixa o `.blend` da tarefa que está com ela, mas quem controla uma máquina vê os arquivos que ela renderiza.
 - Cada tarefa renderiza quadro a quadro com o Blender reabrindo o arquivo, o que é mais lento que um único processo por tarefa.
 - O vídeo final sai sem som e precisa do FFmpeg instalado na máquina que coordena.
 
 ## Estrutura
 
 ```
-coordinator/   fila (scheduler.py), API (api.py), certificados (certificados.py, tls.py) e vídeo final (video.py) e painel (static/)
+coordinator/   fila (scheduler.py), API (api.py), certificados (certificados.py, tls.py), pessoas (pessoas.py) e vídeo final (video.py) e painel (static/)
 worker/        agente, renderizadores (Blender e simulado) e gravador de PNG
 tests/         testes do agendador e de integração
 demo.py        demonstração com três workers simulados

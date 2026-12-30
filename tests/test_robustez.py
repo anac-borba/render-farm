@@ -90,8 +90,8 @@ def test_entrar_no_painel(farm, cli):
 def test_cookie_vencido_ou_forjado_nao_entra(cli):
     cli.post("/api/login", json={"token": "segredo"})
     valor = cli.cookies["farm"]
-    ate, marca = valor.split(".")
-    for falso in (f"{int(ate) + 1}.{marca}", f"1.{marca}", "x", "", "٣.abc", f"{ate}.é"):
+    ate, quem, marca = valor.split(".")
+    for falso in (f"{int(ate) + 1}.{quem}.{marca}", f"1.{quem}.{marca}", "x", "", "٣.0.abc", f"{ate}.0.é", f"{ate}.{marca}"):
         cli.cookies.clear()
         assert cli.get("/api/state", headers={"Cookie": f"farm={falso}".encode()}).status_code == 401, falso
 
@@ -186,10 +186,12 @@ def test_blend_que_chega_corrompido_nao_vai_para_o_blender(tmp_path):
     porta = porta_livre()
     desligar = ligar(create_app(farm, tmp_path), porta)
     w = Agent(f"http://127.0.0.1:{porta}", SimulatedRenderer(0), "w", cache_dir=tmp_path / "c", log=lambda *_: None)
+    farm.create_job("x", 1, 1, blend_sha=sha)
+    dela = farm.lease(farm.register_worker("w"))
     with pytest.raises(RuntimeError, match="corrompido"):
-        w._blend({"simulate": 0, "blend_sha": sha})
+        w._blend(dela)
     (tmp_path / "blends" / f"{sha}.blend").write_bytes(certo)
-    assert w._blend({"simulate": 0, "blend_sha": sha}).read_bytes() == certo
+    assert w._blend(dela).read_bytes() == certo
     desligar()
 
 

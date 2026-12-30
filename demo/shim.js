@@ -3,7 +3,7 @@
   let py, chamar, pronto;
   const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
   const json = (status, corpo) => new Response(JSON.stringify(corpo), { status, headers: { 'Content-Type': 'application/json' } });
-  const ARQUIVOS = ['coordinator/scheduler.py', 'worker/png.py', 'worker/renderers.py'];
+  const ARQUIVOS = ['coordinator/scheduler.py', 'coordinator/png.py', 'worker/png.py', 'worker/renderers.py'];
 
   pronto = (async () => {
     py = await loadPyodide();
@@ -12,13 +12,14 @@
     py.FS.writeFile('/app/worker/__init__.py', '');
     for (const a of ARQUIVOS) {
       const texto = await (await realFetch('py/' + a)).text();
-      py.FS.writeFile(a.startsWith('coordinator/') ? '/app/scheduler.py' : '/app/' + a, texto);
+      py.FS.writeFile(a.startsWith('coordinator/') ? '/app/' + (a.endsWith('png.py') ? 'montagem.py' : 'scheduler.py') : '/app/' + a, texto);
     }
     await py.runPythonAsync(`
 import sys, json
 sys.path.insert(0, '/app')
 from pathlib import Path
 from scheduler import Farm
+import montagem
 from worker.renderers import SimulatedRenderer
 farm = Farm(':memory:', lease_ttl=4, offline_after=4)
 def chamar(nome, args):
@@ -26,13 +27,27 @@ def chamar(nome, args):
         return json.dumps({'ok': getattr(farm, nome)(*json.loads(args))})
     except Exception as e:
         return json.dumps({'erro': str(e)})
-def renderizar(frame, hue, pasta):
-    Path(pasta).mkdir(parents=True, exist_ok=True)
-    return str(SimulatedRenderer(0, hue, 160, 90).render(None, frame, Path(pasta)))
+def entregar(tarefa, frame, hue, pasta, seg):
+    t, pasta = json.loads(tarefa), Path(pasta) / str(json.loads(tarefa)['pedaco'])
+    pasta.mkdir(parents=True, exist_ok=True)
+    try:
+        feito = SimulatedRenderer(0, hue, 160, 90).render(None, frame, pasta, (t['pedaco'], t['pedacos']))
+        if t['pedacos'] == 1:
+            farm.add_frame(t['task_id'], t['token'], frame, str(feito), seg)
+            return True
+        guardado = pasta / f"{t['job_id']}-{frame}.png"
+        prontos = farm.add_pedaco(t['task_id'], t['token'], frame, str(guardado), seg, lambda: feito.replace(guardado))
+        if prontos:
+            inteiro = Path('/frames') / f"{t['job_id']}-{frame}.png"
+            inteiro.write_bytes(montagem.empilhar([Path(p).read_bytes() for p in prontos]))
+            farm.quadro_montado(t['task_id'], t['token'], frame, str(inteiro), lambda: None)
+        return True
+    except Exception:
+        return False
 `);
     const f = py.globals.get('chamar');
     chamar = (nome, ...args) => { const r = JSON.parse(f(nome, JSON.stringify(args))); if ('erro' in r) throw new Error(r.erro); return r.ok; };
-    window.__renderizar = py.globals.get('renderizar');
+    window.__entregar = py.globals.get('entregar');
   })();
 
   window.fetch = async (url, opts = {}) => {
@@ -48,7 +63,7 @@ def renderizar(frame, hue, pasta):
       if (metodo === 'POST' && caminho === '/api/jobs') {
         if (opts.body) return json(400, { detail: 'Nesta demonstração, só dá para criar trabalhos simulados.' });
         const q = u.searchParams;
-        return json(201, { id: chamar('create_job', q.get('name') || '', +q.get('start'), +q.get('end'), +q.get('chunk') || 5, +q.get('priority') || 0, null, true) });
+        return json(201, { id: chamar('create_job', q.get('name') || '', +q.get('start'), +q.get('end'), +q.get('chunk') || 5, +q.get('priority') || 0, null, true, null, +q.get('pieces') || 1) });
       }
       if (metodo === 'POST' && (m = caminho.match(/^\/api\/jobs\/(\d+)\/(cancel|retry)$/))) {
         return json(200, m[2] === 'cancel' ? (chamar('cancel', +m[1]), { ok: true }) : { requeued: chamar('retry_failed', +m[1]) });
@@ -98,10 +113,9 @@ def renderizar(frame, hue, pasta):
       if (!tarefa) { await esperar(600); continue; }
       try {
         for (let f = tarefa.frame_start; f <= tarefa.frame_end; f++) {
-          await esperar(m.seg * 1000);
+          await esperar(m.seg * 1000 / tarefa.pedacos);
           if (!m.viva) throw new Error('caiu');
-          const caminho = window.__renderizar(f, m.hue, `/frames/${m.id}`);
-          chamar('add_frame', tarefa.task_id, tarefa.token, f, caminho, m.seg);
+          if (!window.__entregar(JSON.stringify(tarefa), f, m.hue, `/frames/${m.id}`, m.seg / tarefa.pedacos)) throw new Error('recusado');
         }
         chamar('complete', tarefa.task_id, tarefa.token);
       } catch { /* a máquina caiu, ou a tarefa foi devolvida à fila */ }
