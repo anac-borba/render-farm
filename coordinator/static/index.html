@@ -118,7 +118,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;padding:20p
   #log{list-style:none;margin:0;padding:0;font-size:12.5px;display:flex;flex-direction:column;gap:8px;max-height:420px;overflow:auto}
   #log li{display:grid;grid-template-columns:44px minmax(0,1fr);gap:8px}
   #log time{font:400 11px var(--mono);color:var(--muted);padding-top:1px}
-  #log .error{color:var(--err)}#log .retry{color:var(--warn)}#log .done{color:var(--ok)}
+  #log .ev-error{color:var(--err)}#log .ev-retry{color:var(--warn)}#log .ev-done{color:var(--ok)}
   </style>
   <aside class="col">
     <section class="card">
@@ -182,7 +182,7 @@ function render() {
       <span class="tag" style="color:${color}">${label}</span><span class="bar"><i style="width:${pd}%;background:var(--ok)"></i><i style="width:${pf}%;background:var(--err)"></i></span></button>`;
   }).join('') : '<p class="muted">Nenhum trabalho. Envie um pelo formulário.</p>';
 
-  $('log').innerHTML = S.events.map((e) => `<li><time>${hhmm(e.ts)}</time><span class="${esc(e.kind)}">${esc(e.message)}</span></li>`).join('');
+  $('log').innerHTML = S.events.map((e) => `<li><time>${hhmm(e.ts)}</time><span class="ev-${esc(e.kind)}">${esc(e.message)}</span></li>`).join('');
   loadDetail();
 }
 
