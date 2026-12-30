@@ -72,7 +72,7 @@ def verificar(pg, expect):
         pg.get_by_label(campo, exact=True).fill(valor)
     pg.get_by_label("Prioridade alta").check()
     pg.get_by_role("button", name="Enviar para a fila").click()
-    pesado = pg.locator(".job", has_text="Quadro pesado")
+    pesado = pg.locator("button.job", has_text="Quadro pesado")
     expect(pesado).to_contain_text("3 pedaços por quadro")
     expect(pesado).to_contain_text("concluído", timeout=60000)
 

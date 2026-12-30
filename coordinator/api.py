@@ -46,7 +46,8 @@ def create_app(farm: Farm, data_dir: str | Path, token: str | None = None, reap_
         sobra.unlink(missing_ok=True)
     pagina = (STATIC / "index.html").read_text(encoding="utf-8")
     cabecalhos = {"Content-Security-Policy": politica(pagina), "X-Content-Type-Options": "nosniff",
-                  "Referrer-Policy": "no-referrer", "Cache-Control": "no-cache"}
+                  "Referrer-Policy": "no-referrer", "Cache-Control": "no-cache",
+                  "Permissions-Policy": "camera=(), geolocation=(), microphone=()"}
 
     @asynccontextmanager
     async def lifespan(app):
@@ -59,6 +60,14 @@ def create_app(farm: Farm, data_dir: str | Path, token: str | None = None, reap_
         task.cancel()
 
     app = FastAPI(title="Render farm", lifespan=lifespan)
+
+    @app.middleware("http")
+    async def isolar(request: Request, seguir):
+        r = await seguir(request)
+        r.headers.setdefault("X-Content-Type-Options", "nosniff")
+        r.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+        r.headers.setdefault("Cross-Origin-Resource-Policy", "same-origin")
+        return r
 
     @app.exception_handler(OverflowError)
     async def numero_grande(request: Request, erro: OverflowError):
