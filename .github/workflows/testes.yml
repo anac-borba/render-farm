@@ -51,10 +51,11 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - name: Ligar o MinIO
+      - name: Ligar o armazenamento
         run: |
-          docker run -d --name minio -p 9000:9000 -e MINIO_ROOT_USER=$AWS_ACCESS_KEY_ID -e MINIO_ROOT_PASSWORD=$AWS_SECRET_ACCESS_KEY --entrypoint sh minio/minio -c 'mkdir -p /data/farm && minio server /data'
-          for i in $(seq 1 30); do curl -fs $S3_DE_TESTE/minio/health/live && break; sleep 1; done
+          mkdir -p dados-s3/farm
+          docker run -d --name s3 -p 9000:7070 -v "$PWD/dados-s3:/dados" -e ROOT_ACCESS_KEY="$AWS_ACCESS_KEY_ID" -e ROOT_SECRET_KEY="$AWS_SECRET_ACCESS_KEY" versity/versitygw posix /dados
+          sleep 5; docker logs s3
       - run: pip install -r requirements.txt -r requirements-dev.txt
       - run: pytest -q -rs tests/test_s3.py
 
@@ -86,4 +87,4 @@ jobs:
           python-version: "3.12"
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends blender
       - run: pip install -r requirements.txt
-      - run: python benchmark/medir.py --quadros 24 --workers 1 2 4 | tee -a "$GITHUB_STEP_SUMMARY"
+      - run: python benchmark/medir.py --quadros 24 --amostras 1024 --workers 1 2 4 | tee -a "$GITHUB_STEP_SUMMARY"
