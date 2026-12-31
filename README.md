@@ -72,7 +72,7 @@ pip install -r requirements.txt -r requirements-dev.txt
 pytest -q
 ```
 
-São 91 testes. Os do agendador usam um relógio falso para simular o tempo passando. O de integração sobe o coordenador de verdade, liga três workers, derruba um no meio e confere que os 60 quadros chegam, sem faltar nem repetir.
+São 105 testes. Os do agendador usam um relógio falso para simular o tempo passando. O de integração sobe o coordenador de verdade, liga três workers, derruba um no meio e confere que os 60 quadros chegam, sem faltar nem repetir.
 
 Uma vez por semana, um [fluxo de ataque](.github/workflows/ataque.yml) liga uma cópia com dados inventados e a ataca com pedidos aleatórios (Schemathesis) e com o OWASP ZAP.
 
@@ -99,7 +99,7 @@ python -m coordinator --token um-segredo
 python -m worker --server http://IP-DO-COORDENADOR:8000 --name "PC da sala" --token um-segredo
 ```
 
-Envie o `.blend` pelo painel. Os quadros prontos ficam em `dados/frames/`. Quando o trabalho termina, o botão **Baixar vídeo** junta tudo num MP4 a 24 quadros por segundo, com o [FFmpeg](https://ffmpeg.org). Para outra taxa, use `/api/jobs/1/video.mp4?fps=30`.
+Envie o `.blend` pelo painel. Os quadros prontos ficam em `dados/frames/`. Quando o trabalho termina, o botão **Baixar vídeo** junta tudo num MP4 a 24 quadros por segundo, com o [FFmpeg](https://ffmpeg.org). Se a cena tiver som, ele entra no vídeo, e a taxa passa a ser a da cena. Para outra taxa, use `/api/jobs/1/video.mp4?fps=30`: o som acelera ou desacelera junto.
 
 ### Um acesso para cada pessoa
 
@@ -137,6 +137,17 @@ python -m coordinator.certificados cancelar "PC da sala"
 
 Cada máquina só mexe nas próprias tarefas, e o certificado dela não abre o painel nem serve para fingir ser o coordenador. O painel continua com o token, e o navegador avisa que não conhece a autoridade até você instalar o `ca.crt`. Guarde o `ca.key`: quem tem esse arquivo cria máquinas novas.
 
+### Quadros direto num armazenamento
+
+Com muitas máquinas ou quadros grandes, o coordenador vira gargalo. Com `--s3`, cada worker envia o quadro direto para um armazenamento compatível com o S3, como o MinIO na sua própria rede:
+
+```bash
+export AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=...
+python -m coordinator --token um-segredo --s3 s3://farm/quadros --s3-endereco http://192.168.0.10:9000
+```
+
+As chaves ficam só no coordenador. O worker recebe um endereço assinado que vale 15 minutos e só aceita aquele arquivo, com aquele tamanho e aquela soma. Na AWS, o armazenamento é cobrado.
+
 ### Com Docker
 
 ```bash
@@ -147,16 +158,15 @@ Em várias máquinas, rode o coordenador numa delas e, em cada uma das outras, `
 
 ## Limites
 
-- Os quadros passam pelo coordenador; para arquivos muito grandes, o ideal seria um armazenamento compartilhado.
+- Sem `--s3`, os quadros passam pelo coordenador. Com ele, quadros divididos em pedaços continuam passando, porque alguém precisa juntar as faixas.
 - Sem `--certs`, a conexão é HTTP simples e todas as máquinas usam o mesmo token. Quem tem esse token administra a farm.
 - Os certificados valem um ano. Uma máquina só baixa o `.blend` da tarefa que está com ela, mas quem controla uma máquina vê os arquivos que ela renderiza.
-- Cada tarefa renderiza quadro a quadro com o Blender reabrindo o arquivo, o que é mais lento que um único processo por tarefa.
-- O vídeo final sai sem som e precisa do FFmpeg instalado na máquina que coordena.
+- O vídeo final precisa do FFmpeg instalado na máquina que coordena.
 
 ## Estrutura
 
 ```
-coordinator/   fila (scheduler.py), API (api.py), certificados (certificados.py, tls.py), pessoas (pessoas.py) e vídeo final (video.py) e painel (static/)
+coordinator/   fila (scheduler.py), API (api.py), certificados (certificados.py, tls.py), pessoas (pessoas.py), vídeo final (video.py), armazenamento (s3.py) e painel (static/)
 worker/        agente, renderizadores (Blender e simulado) e gravador de PNG
 tests/         testes do agendador e de integração
 demo.py        demonstração com três workers simulados

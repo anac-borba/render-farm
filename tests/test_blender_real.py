@@ -89,3 +89,48 @@ def test_quadro_em_faixas_sai_igual_ao_inteiro(tmp_path):
     diferenca = [abs(a - b) for x, y in zip(inteiro, montado) for a, b in zip(x, y)]
     print("maior diferença", max(diferenca), "média", sum(diferenca) / len(diferenca))
     assert sum(diferenca) / len(diferenca) < 1
+
+
+def _cena(tmp_path, quadros=6, som=None):
+    blend = tmp_path / "cena.blend"
+    script = Path(__file__).parent / "blender" / "cena.py"
+    subprocess.run([BLENDER, "-b", "--factory-startup", "--python", str(script), "--", str(blend), str(quadros), "2", *([str(som)] if som else [])],
+                   check=True, capture_output=True, timeout=300)
+    return blend
+
+
+def test_um_blender_so_para_varios_quadros(tmp_path, monkeypatch):
+    blend, r = _cena(tmp_path), BlenderRenderer(BLENDER, timeout=300)
+    abertos, original = [], subprocess.Popen
+    monkeypatch.setattr("worker.renderers.subprocess.Popen", lambda *a, **k: abertos.append(a) or original(*a, **k))
+    quadros = [r.render(blend, f, tmp_path).read_bytes() for f in (1, 4, 6)]
+    assert len(abertos) == 1 and len(set(quadros)) == 3
+    r._processo.kill()
+    r._processo.wait()
+    assert r.render(blend, 1, tmp_path).read_bytes() == quadros[0], "voltar ao quadro 1 dá a mesma imagem, mesmo com o Blender reaberto"
+    assert len(abertos) == 2
+    r.fechar()
+
+
+def test_arquivo_quebrado_conta_o_motivo_e_nao_trava(tmp_path):
+    ruim, r = tmp_path / "ruim.blend", BlenderRenderer(BLENDER, timeout=120)
+    ruim.write_bytes(b"BLENDER" + b"\0" * 50)
+    with pytest.raises(RuntimeError, match="Blender"):
+        r.render(ruim, 1, tmp_path)
+        r.render(tmp_path / "nao-existe.blend", 1, tmp_path)
+    assert r._processo is None or r._processo.poll() is None
+    r.fechar()
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="sem FFmpeg")
+def test_som_da_cena(tmp_path):
+    tom = tmp_path / "tom.wav"
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "sine=440:duration=3", str(tom)], check=True)
+    r = BlenderRenderer(BLENDER, timeout=300)
+    flac, fps = r.som(_cena(tmp_path, 24, tom), 1, 24, tmp_path)
+    assert flac.read_bytes().startswith(b"fLaC") and fps == 24
+    dura = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(flac)], capture_output=True, text=True).stdout)
+    assert abs(dura - 1) < 0.1, "só o trecho do trabalho"
+    r.fechar()
+    assert r.som(_cena(tmp_path, 24), 1, 24, tmp_path) is None
+    r.fechar()

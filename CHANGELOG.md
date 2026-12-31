@@ -4,6 +4,9 @@ Todas as versões do projeto, da mais nova para a mais antiga.
 
 ## Próxima versão
 
+- O Blender fica aberto entre os quadros, em vez de abrir do zero a cada um. Ele fecha quando a fila esvazia ou o arquivo muda.
+- O vídeo final leva o som da cena.
+- `--s3`: os quadros vão direto da máquina para um armazenamento compatível com o S3, sem passar pelo coordenador.
 - Um acesso para cada pessoa (`python -m coordinator.pessoas`), que vê e mexe só nos próprios trabalhos.
 - **Segurança:** uma máquina só baixa o `.blend` da tarefa que está com ela. Antes, baixava qualquer um. Atualize o coordenador e os workers juntos.
 - Um quadro pesado pode ser dividido em até 32 faixas, feitas por máquinas diferentes.

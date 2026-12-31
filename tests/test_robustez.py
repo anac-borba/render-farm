@@ -213,15 +213,12 @@ def test_desligar_o_worker_no_meio_do_quadro_devolve_a_tarefa(tmp_path):
 def test_blender_nao_executa_scripts_do_arquivo(tmp_path, monkeypatch):
     chamado = []
 
-    class R:
-        returncode, stderr, stdout = 0, "", ""
-
-    def run(cmd, **_):
+    def abrir(cmd, **_):
         chamado.extend(cmd)
-        (tmp_path / "f_00001.png").write_bytes(PNG)
-        return R
-    monkeypatch.setattr("worker.renderers.subprocess.run", run)
-    BlenderRenderer("blender").render(tmp_path / "a.blend", 1, tmp_path)
+        raise OSError("parou aqui")
+    monkeypatch.setattr("worker.renderers.subprocess.Popen", abrir)
+    with pytest.raises(OSError):
+        BlenderRenderer("blender").render(tmp_path / "a.blend", 1, tmp_path)
     assert chamado.index("--disable-autoexec") < chamado.index("-b")
 
 

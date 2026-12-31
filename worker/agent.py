@@ -1,6 +1,7 @@
 """Worker: pede tarefas ao coordenador, renderiza e envia os quadros. Usa só a biblioteca padrão."""
 from __future__ import annotations
 
+import base64
 import hashlib
 import http.client
 import json
@@ -111,10 +112,16 @@ class Agent:
                 if task:
                     self._work(task)
                 else:
+                    self._fechar()
                     self.stop.wait(self.poll)
         except QUEDAS:
             if not (self.stop.is_set() or self.dead.is_set()):
                 raise
+        finally:
+            self._fechar()
+
+    def _fechar(self) -> None:
+        getattr(self.renderer, "fechar", lambda: None)()
 
     def _heartbeats(self) -> None:
         while not (self.stop.is_set() or self.dead.is_set()):
@@ -146,6 +153,40 @@ class Agent:
         self.conferidos.add(sha)
         return path
 
+    def _entregar(self, task, frame: int, png: bytes, segundos: float) -> None:
+        caminho = f"/api/tasks/{task['task_id']}/frames/{frame}"
+        ficha = {"X-Task-Token": task["token"], "X-Render-Seconds": f"{segundos:.3f}"}
+        if not task.get("direto"):
+            self._insistir("PUT", caminho, raw=png, headers={**ficha, "Content-Type": "image/png"})
+            return
+        while True:
+            vaga = self._insistir("POST", f"{caminho}/envio", {"soma": base64.b64encode(hashlib.sha256(png).digest()).decode(), "tamanho": len(png)}, headers=ficha)
+            try:
+                with urllib.request.urlopen(urllib.request.Request(vaga["endereco"], data=png, method="PUT", headers=vaga["cabecalhos"]), timeout=60):
+                    break
+            except QUEDAS as e:
+                if self.dead.is_set() or self.stop.is_set() or (isinstance(e, urllib.error.HTTPError) and e.code < 500 and e.code != 403):
+                    raise
+                if self.lost:
+                    raise Lost("tarefa cancelada ou reatribuída") from None
+                self.log(f"[{self.name}] o armazenamento não respondeu ({e}); nova tentativa")
+                self.stop.wait(1)
+        self._insistir("POST", f"{caminho}/pronto", {"chave": vaga["chave"], "tamanho": len(png)}, headers=ficha)
+
+    def _som(self, task, blend, out: Path) -> None:
+        """Sem som, o vídeo ainda sai. Por isso uma falha aqui não derruba a tarefa."""
+        if not hasattr(self.renderer, "som"):
+            return
+        try:
+            achado = self.renderer.som(blend, *task["som"], out)
+            if achado:
+                self._insistir("PUT", f"/api/tasks/{task['task_id']}/som", raw=achado[0].read_bytes(),
+                               headers={"X-Task-Token": task["token"], "X-Fps": f"{achado[1]:.6f}", "Content-Type": "audio/flac"})
+        except Lost:
+            raise
+        except Exception as e:
+            self.log(f"[{self.name}] o vídeo vai sair sem som: {e}")
+
     def _work(self, task) -> None:
         tid, tok = task["task_id"], task["token"]
         self.current, self.lost = task, False
@@ -163,10 +204,10 @@ class Agent:
                     return
                 t0 = time.monotonic()
                 png = self.renderer.render(blend, f, out, (task.get("pedaco", 0), task.get("pedacos", 1)))
-                self._insistir("PUT", f"/api/tasks/{tid}/frames/{f}", raw=png.read_bytes(),
-                               headers={"X-Task-Token": tok, "X-Render-Seconds": f"{time.monotonic() - t0:.3f}",
-                                        "Content-Type": "image/png"})
+                self._entregar(task, f, png.read_bytes(), time.monotonic() - t0)
                 png.unlink(missing_ok=True)
+            if task.get("som") and not self.dead.is_set():
+                self._som(task, blend, out)
             if not self.dead.is_set():
                 self._insistir("POST", f"/api/tasks/{tid}/complete", {"token": tok})
         except Lost as e:

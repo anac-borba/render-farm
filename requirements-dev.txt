@@ -4,3 +4,4 @@ anyio>=4.16.0
 h11>=0.16.0
 idna>=3.22
 certifi>=2026.11.20
+botocore

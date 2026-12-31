@@ -9,6 +9,7 @@ import json
 import re
 import secrets
 import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -21,6 +22,7 @@ from .scheduler import MAX_PEDACOS, Conflict, Farm, NotFound
 STATIC = Path(__file__).parent / "static"
 MAX_BLEND = 512 * 1024 * 1024
 MAX_FRAME = 64 * 1024 * 1024
+MAX_SOM = 256 * 1024 * 1024
 MAX_JSON = 64 * 1024
 MAX_INTEIRO = 1_000_000_000
 SESSAO = 30 * 24 * 3600
@@ -34,7 +36,7 @@ def politica(html: str) -> str:
             "form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
 
 def create_app(farm: Farm, data_dir: str | Path, token: str | None = None, reap_every: float = 1.0,
-               certs: str | Path | None = None) -> FastAPI:
+               certs: str | Path | None = None, armazem=None) -> FastAPI:
     data = Path(data_dir)
     cancelados = None
     if certs:
@@ -226,19 +228,32 @@ def create_app(farm: Farm, data_dir: str | Path, token: str | None = None, reap_
     def job(job_id: int):
         return guard(lambda: farm.job_detail(job_id))
 
+    def aqui(job_id: int, frame: int, onde: str) -> Path:
+        if not onde.startswith("s3:"):
+            return Path(onde)
+        if armazem is None:
+            raise HTTPException(503, "este quadro está no armazenamento externo, e o coordenador foi ligado sem ele")
+        return armazem.trazer(onde[3:], data / "frames" / str(job_id) / f"{frame:05d}.png")
+
     @app.get("/api/jobs/{job_id}/frames/{frame}.png", dependencies=PAINEL)
     def frame(job_id: int, frame: int):
         path = guard(lambda: farm.frame_path(job_id, frame))
-        return FileResponse(path, media_type="image/png", headers={"Cache-Control": "private, max-age=3600"})
+        return FileResponse(aqui(job_id, frame, path), media_type="image/png", headers={"Cache-Control": "private, max-age=3600"})
 
     @app.get("/api/jobs/{job_id}/video.mp4", dependencies=PAINEL)
-    def video_final(job_id: int, fps: int = Query(24, ge=1, le=60)):
+    def video_final(job_id: int, fps: int | None = Query(None, ge=1, le=60)):
         j = guard(lambda: farm.job_detail(job_id))["job"]
         if j["status"] != "done":
             raise HTTPException(409, "o vídeo só sai quando todos os quadros estiverem prontos")
-        destino = data / "videos" / f"{job_id}-{fps}fps.mp4"
+        pasta = data / "frames" / str(job_id)
+        som = video.Som.da_pasta(pasta)
+        taxa = fps or (som.fps if som else 24)
+        destino = data / "videos" / f"{job_id}-{taxa:g}fps{'-som' if som else ''}.mp4"
         try:
-            video.montar(data / "frames" / str(job_id), j["frame_start"], fps, destino)
+            if armazem is not None and not destino.exists():
+                with ThreadPoolExecutor(8) as varios:
+                    list(varios.map(lambda f: aqui(job_id, f, farm.frame_path(job_id, f)), range(j["frame_start"], j["frame_end"] + 1)))
+            video.montar(pasta, j["frame_start"], taxa, destino, som=som)
         except video.SemFFmpeg as e:
             raise HTTPException(503, str(e))
         except RuntimeError as e:
@@ -292,7 +307,46 @@ def create_app(farm: Farm, data_dir: str | Path, token: str | None = None, reap_
     @app.post("/api/workers/{worker_id}/lease")
     def lease(worker_id: str, quem: str | None = Depends(maquina)):
         task = guard(lambda: farm.lease(worker_id, quem))
-        return task if task else Response(status_code=204)
+        if not task:
+            return Response(status_code=204)
+        return {**task, "direto": armazem is not None and task["pedacos"] == 1}
+
+    @app.post("/api/tasks/{task_id}/frames/{frame}/envio")
+    async def vaga(task_id: int, frame: int, request: Request, quem: str | None = Depends(maquina), x_task_token: str = Header(...)):
+        b = await ler_json(request)
+        soma, tamanho = texto(b.get("soma")), b.get("tamanho")
+        if armazem is None:
+            raise HTTPException(409, "esta farm não usa armazenamento externo")
+        if type(tamanho) is not int or not 0 < tamanho <= MAX_FRAME or not re.fullmatch(r"[A-Za-z0-9+/]{43}=", soma):
+            raise HTTPException(400, "envie a soma e o tamanho do quadro")
+        job_id = guard(lambda: farm.conferir_tarefa(task_id, x_task_token, frame, quem))
+        return armazem.vaga(chave_do_quadro(job_id, frame, x_task_token), soma, tamanho)
+
+    def chave_do_quadro(job_id: int, frame: int, ficha: str) -> str:
+        return armazem.nome(str(job_id), f"{frame:05d}-{hashlib.sha256(ficha.encode()).hexdigest()[:16]}.png")
+
+    @app.post("/api/tasks/{task_id}/frames/{frame}/pronto")
+    async def pronto(task_id: int, frame: int, request: Request, quem: str | None = Depends(maquina),
+                     x_task_token: str = Header(...), x_render_seconds: float = Header(0)):
+        b = await ler_json(request)
+        job_id = guard(lambda: farm.conferir_tarefa(task_id, x_task_token, frame, quem))
+        if armazem is None or b.get("chave") != chave_do_quadro(job_id, frame, x_task_token):
+            raise HTTPException(400, "este quadro não é o da sua tarefa")
+        if await asyncio.to_thread(armazem.tamanho, b["chave"]) != b.get("tamanho"):
+            raise HTTPException(400, "o quadro não chegou inteiro ao armazenamento")
+        antigo = data / "frames" / str(job_id) / f"{frame:05d}.png"
+        guard(lambda: farm.add_frame(task_id, x_task_token, frame, "s3:" + b["chave"], x_render_seconds, lambda: antigo.unlink(missing_ok=True), quem))
+        return {"ok": True}
+
+    @app.put("/api/tasks/{task_id}/som")
+    async def som(task_id: int, request: Request, quem: str | None = Depends(maquina), x_task_token: str = Header(...),
+                  x_fps: float = Header(..., ge=1, le=240)):
+        corpo = await receber(request, MAX_SOM)
+        if not corpo.startswith(b"fLaC"):
+            raise HTTPException(400, "o som precisa ser um FLAC")
+        job_id = guard(lambda: farm.conferir_tarefa(task_id, x_task_token, None, quem))
+        await asyncio.to_thread(video.Som.guardar, data / "frames" / str(job_id), corpo, x_fps)
+        return {"ok": True}
 
     @app.put("/api/tasks/{task_id}/frames/{frame}")
     async def upload(task_id: int, frame: int, request: Request, quem: str | None = Depends(maquina),

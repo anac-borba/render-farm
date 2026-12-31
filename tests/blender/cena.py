@@ -1,6 +1,6 @@
 """Monta uma cena mínima e salva como .blend: um cubo que gira, câmera e luz.
 
-Uso: blender -b --factory-startup --python tests/blender/cena.py -- saida.blend [quadros] [amostras]
+Uso: blender -b --factory-startup --python tests/blender/cena.py -- saida.blend [quadros] [amostras] [som]
 """
 import math
 import sys
@@ -33,5 +33,10 @@ camera.rotation_euler = (math.radians(63), 0, math.radians(45))
 cena.camera = camera
 bpy.ops.object.light_add(type="SUN", location=(2, -2, 5))
 bpy.context.object.data.energy = 4
+
+if len(args) > 3:
+    editor = cena.sequence_editor_create()
+    (editor.strips if hasattr(editor, "strips") else editor.sequences).new_sound("som", args[3], 1, 1)
+    cena.render.use_sequencer = False
 
 bpy.ops.wm.save_as_mainfile(filepath=saida, compress=False)

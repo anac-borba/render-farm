@@ -231,7 +231,7 @@ class Farm:
                 raise NotFound
             others_online = len(self._online_ids(db) - {worker_id}) > 0
             rows = db.execute(
-                "SELECT t.*, j.simulate, j.blend_sha, j.pedacos, j.name AS job_name FROM tasks t JOIN jobs j ON j.id = t.job_id "
+                "SELECT t.*, j.simulate, j.blend_sha, j.pedacos, j.frame_start AS de, j.frame_end AS ate, j.name AS job_name FROM tasks t JOIN jobs j ON j.id = t.job_id "
                 "WHERE t.status = 'pending' AND j.status IN ('queued','running') "
                 "ORDER BY j.priority DESC, j.created_at, j.id, t.frame_start, t.pedaco LIMIT 50").fetchall()
             task = next((r for r in rows if not (r["last_failed_worker"] == worker_id and others_online)), None)
@@ -244,7 +244,8 @@ class Farm:
             db.execute("UPDATE workers SET current_task = ? WHERE id = ?", (task["id"], worker_id))
             return {"task_id": task["id"], "job_id": task["job_id"], "job_name": task["job_name"], "token": token,
                     "frame_start": task["frame_start"], "frame_end": task["frame_end"], "attempt": task["attempts"] + 1,
-                    "simulate": bool(task["simulate"]), "blend_sha": task["blend_sha"], "pedaco": task["pedaco"], "pedacos": task["pedacos"], "lease_ttl": self.lease_ttl}
+                    "simulate": bool(task["simulate"]), "blend_sha": task["blend_sha"], "pedaco": task["pedaco"], "pedacos": task["pedacos"], "lease_ttl": self.lease_ttl,
+                    "som": [task["de"], task["ate"]] if task["blend_sha"] and task["frame_start"] == task["de"] and task["pedaco"] == 0 else None}
 
     def _owned(self, db, task_id: int, token: str, maquina: str | None = None):
         task = db.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
@@ -261,6 +262,14 @@ class Farm:
             task = self._owned(db, task_id, token, maquina)
             if db.execute("SELECT blend_sha FROM jobs WHERE id = ?", (task["job_id"],)).fetchone()[0] != sha:
                 raise Conflict("este arquivo não é o da sua tarefa")
+
+    def conferir_tarefa(self, task_id: int, token: str, frame: int | None = None, maquina: str | None = None) -> int:
+        """Devolve o trabalho da tarefa, se ela ainda está com esta máquina."""
+        with self._tx() as db:
+            task = self._owned(db, task_id, token, maquina)
+            if frame is not None and not task["frame_start"] <= frame <= task["frame_end"]:
+                raise ValueError("quadro fora desta tarefa")
+            return task["job_id"]
 
     def add_pedaco(self, task_id: int, token: str, frame: int, path: str, seconds: float, salvar, maquina: str | None = None) -> list[str] | None:
         """Guarda um pedaço. Quando o quadro tem todos, devolve os caminhos deles, de cima para baixo."""

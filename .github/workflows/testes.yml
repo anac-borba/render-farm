@@ -36,7 +36,27 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends blender
       - run: blender --version | head -1
       - run: pip install -r requirements.txt -r requirements-dev.txt
+      - run: sudo apt-get install -y --no-install-recommends ffmpeg
       - run: pytest -q -rs tests/test_blender_real.py
+
+  armazenamento:
+    name: Quadros num armazenamento compatível com o S3
+    runs-on: ubuntu-latest
+    env:
+      AWS_ACCESS_KEY_ID: chave-de-teste
+      AWS_SECRET_ACCESS_KEY: segredo-de-teste
+      S3_DE_TESTE: http://127.0.0.1:9000
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Ligar o MinIO
+        run: |
+          docker run -d --name minio -p 9000:9000 -e MINIO_ROOT_USER=$AWS_ACCESS_KEY_ID -e MINIO_ROOT_PASSWORD=$AWS_SECRET_ACCESS_KEY --entrypoint sh minio/minio -c 'mkdir -p /data/farm && minio server /data'
+          for i in $(seq 1 30); do curl -fs $S3_DE_TESTE/minio/health/live && break; sleep 1; done
+      - run: pip install -r requirements.txt -r requirements-dev.txt
+      - run: pytest -q -rs tests/test_s3.py
 
   docker:
     name: Coordenador e workers com Docker
