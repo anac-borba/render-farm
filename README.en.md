@@ -32,8 +32,11 @@ Real measurement with Blender 4.0 ([`benchmark/medir.py`](benchmark/medir.py)): 
 
 | Workers | Total time | Speedup | Efficiency |
 | --- | --- | --- | --- |
-| 1 | 12.3 s | 1.00× | 100% |
-| 2 | 6.9 s | 1.78× | 89% |
+| 1 | 14.1 s | 1.00× | 100% |
+| 2 | 7.5 s | 1.88× | 94% |
+| 4 | 6.6 s | 2.14× | 53% |
+
+Blender stays open between frames. It used to start again for each one: on a light 24-frame scene, one worker went from 11.4 s to 1.8 s. With four workers, the test machine no longer has a physical core for each.
 
 The 11% missing from a perfect 2× is the cost of coordination: Blender starts from scratch for every frame, the worker downloads the `.blend` once and uploads each PNG to the coordinator. To measure more workers, run the "Medição de ganho" job in Actions (4-core machine, 1, 2 and 4 workers).
 
@@ -54,7 +57,7 @@ pip install -r requirements.txt -r requirements-dev.txt
 pytest -q
 ```
 
-91 tests. The scheduler tests use a fake clock to simulate time passing. The integration test starts the real coordinator, connects three workers, kills one midway and checks that all 60 frames arrive, none missing and none repeated.
+105 tests. The scheduler tests use a fake clock to simulate time passing. The integration test starts the real coordinator, connects three workers, kills one midway and checks that all 60 frames arrive, none missing and none repeated.
 
 One last test uses **real Blender**: it builds a scene with a spinning cube, uploads the `.blend` through the API, and two workers render the 6 frames with Cycles. In CI it runs in its own job that installs Blender; on machines without Blender it is skipped.
 
@@ -82,9 +85,8 @@ On several machines, run the coordinator on one and, on each of the others, `doc
 
 ## Known limits
 
-- Frames pass through the coordinator; for very large files, shared storage would be better.
+- Without `--s3`, frames pass through the coordinator. With it, each worker uploads straight to S3-compatible storage, except for frames split into pieces.
 - Without `--certs`, machines share one token over plain HTTP. People can have separate accounts (`python -m coordinator.pessoas`), and each one only sees their own jobs. Outside your home network, put an HTTPS proxy in front.
-- Each task renders frame by frame with Blender reopening the file, which is slower than one process per task.
-- The final video has no sound and needs FFmpeg on the coordinating machine. The panel button makes it at 24 fps; for another rate, use `/api/jobs/1/video.mp4?fps=30`.
+- The final video carries the scene's sound and needs FFmpeg on the coordinating machine. For another frame rate, use `/api/jobs/1/video.mp4?fps=30`.
 
 MIT license.

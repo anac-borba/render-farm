@@ -1,20 +1,25 @@
 {
-  "quadros": 16,
-  "amostras": 32,
-  "nucleos_da_maquina": 2,
-  "blender": "Blender 4.0.2",
+  "quadros": 24,
+  "amostras": 1024,
+  "blender": "Blender 4.0",
   "resultados": [
     {
       "workers": 1,
-      "segundos": 12.3,
+      "segundos": 14.1,
       "aceleracao": 1.0,
       "eficiencia": 1.0
     },
     {
       "workers": 2,
-      "segundos": 6.9,
-      "aceleracao": 1.78,
-      "eficiencia": 0.89
+      "segundos": 7.5,
+      "aceleracao": 1.88,
+      "eficiencia": 0.94
+    },
+    {
+      "workers": 4,
+      "segundos": 6.6,
+      "aceleracao": 2.14,
+      "eficiencia": 0.53
     }
   ]
 }

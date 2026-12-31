@@ -40,14 +40,17 @@ flowchart LR
 
 ## Quanto acelera
 
-Medição real com o Blender 4.0 ([`benchmark/medir.py`](benchmark/medir.py)): uma animação de 16 quadros no Cycles, com cada worker limitado a 1 núcleo (`--threads 1`), como se cada um fosse uma máquina separada.
+Medição real com o Blender 4.0 ([`benchmark/medir.py`](benchmark/medir.py)) numa máquina do GitHub Actions: uma animação de 24 quadros no Cycles, com cada worker limitado a 1 núcleo (`--threads 1`), como se cada um fosse uma máquina separada.
 
 | Workers | Tempo total | Aceleração | Eficiência |
 | --- | --- | --- | --- |
-| 1 | 12,3 s | 1,00× | 100% |
-| 2 | 6,9 s | 1,78× | 89% |
+| 1 | 14,1 s | 1,00× | 100% |
+| 2 | 7,5 s | 1,88× | 94% |
+| 4 | 6,6 s | 2,14× | 53% |
 
-Os 11% que faltam para dobrar são o custo da coordenação: o Blender abre do zero a cada quadro, o worker baixa o `.blend` uma vez e envia cada PNG ao coordenador. Para medir com mais workers, rode o job "Medição de ganho" no Actions (máquina de 4 núcleos, 1, 2 e 4 workers).
+Com quatro, a máquina do teste já não tem um núcleo físico livre para cada worker, então a conta mede a disputa entre eles, e não a farm.
+
+O Blender fica aberto entre os quadros. Antes, abria do zero a cada um: numa cena leve de 24 quadros, em que abrir custa mais que renderizar, um worker foi de 11,4 s para 1,8 s. Em cenas pesadas, o ganho é menor. Para repetir, rode o fluxo *Testes* à mão no Actions.
 
 ## Decisões
 
