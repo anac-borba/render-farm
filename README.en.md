@@ -28,7 +28,7 @@ Rendering an animation takes hours on one computer, yet most people have other i
 
 ## How much faster
 
-Real measurement with Blender 4.0 ([`benchmark/medir.py`](benchmark/medir.py)): a 16-frame Cycles animation, with each worker limited to 1 core (`--threads 1`), as if each one were a separate machine.
+Real measurement with Blender 4.0 ([`benchmark/medir.py`](benchmark/medir.py)): a 24-frame Cycles animation, with each worker limited to 1 core (`--threads 1`), as if each one were a separate machine.
 
 | Workers | Total time | Speedup | Efficiency |
 | --- | --- | --- | --- |
@@ -37,8 +37,6 @@ Real measurement with Blender 4.0 ([`benchmark/medir.py`](benchmark/medir.py)): 
 | 4 | 6.6 s | 2.14× | 53% |
 
 Blender stays open between frames. It used to start again for each one: on a light 24-frame scene, one worker went from 11.4 s to 1.8 s. With four workers, the test machine no longer has a physical core for each.
-
-The 11% missing from a perfect 2× is the cost of coordination: Blender starts from scratch for every frame, the worker downloads the `.blend` once and uploads each PNG to the coordinator. To measure more workers, run the "Medição de ganho" job in Actions (4-core machine, 1, 2 and 4 workers).
 
 ## Decisions
 
